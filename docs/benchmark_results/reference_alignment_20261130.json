@@ -1,0 +1,67 @@
+{
+  "schema_version": 1,
+  "date": "2026-11-30",
+  "status": "completed",
+  "scope": "Local development evaluation snapshot; source snapshot not included in this results-only publication",
+  "reference": {
+    "repository": "DaoshanGui/PaperAgent",
+    "commit": "6fcc1a0738d126d8b1ebabcfa8fd296d5f8dab6b",
+    "papers": 20,
+    "main_dataset_sha256": "75614925053f31fdf66fdcbf5654cdb7a15b5a588c2df0123c5fe2d7fecd27d7",
+    "retrieval_dataset_sha256": "fa2fbc698e308f7e637bbd31b8aa668ff88d16a780b9da4a2d0161bf485343c9",
+    "corpus_sha256": "a2e71c762d98238b7563a65cdcf10c126c61d95b6e6c5c062839e9ce2d343e30"
+  },
+  "evaluation": {
+    "implementation_sha256": "c3ed2d9f83f934cfd9150d689ff5c311512d744e33c2da550232576ca4aec6e3",
+    "runner_sha256": "a80ab6a441204121160bd61b420bdb45a8da6dc815c758be256c808c7b37efe7",
+    "generation_model": "deepseek-flash",
+    "judge_model": "deepseek-flash",
+    "temperature": 0,
+    "embedding": "BAAI/bge-m3",
+    "reranker": "BAAI/bge-reranker-base",
+    "human_review_pending": true,
+    "execution_failures_counted_as_incorrect": true
+  },
+  "main": {
+    "dialogues": 30,
+    "turns_per_dialogue": 4,
+    "arms": 2,
+    "total_scored_arm_turns": 240,
+    "historical_current": {"expected": 120, "generated": 96, "execution_failures": 24, "correct_and_grounded": 87, "accuracy": 0.725, "input_tokens": 1136316, "output_tokens": 52743},
+    "new_baseline": {"expected": 120, "generated": 114, "execution_failures": 6, "correct_and_grounded": 112, "accuracy": 0.9333333333333333, "input_tokens": 701621, "output_tokens": 51126},
+    "new_current": {"expected": 120, "generated": 114, "execution_failures": 6, "correct_and_grounded": 114, "accuracy": 0.95, "input_tokens": 813374, "output_tokens": 56454, "turns_with_invalid_citations": 3},
+    "historical_to_new_current_accuracy_gain_percentage_points": 22.5,
+    "historical_to_new_current_reported_generation_token_reduction": 0.2684736417620993,
+    "new_current_vs_new_baseline_reported_token_increase": 0.15553831499826632,
+    "subgroups": {
+      "rewrite_required": {"expected": 46, "historical_current_correct": 36, "new_current_correct": 46},
+      "cross_paper": {"expected": 12, "historical_current_correct": 9, "new_current_correct": 12},
+      "second_retrieval_required": {"expected": 24, "historical_current_correct": 14, "new_current_correct": 24},
+      "E70_in_main": {"expected": 70, "historical_current_correct": 51, "new_current_correct": 66}
+    }
+  },
+  "retrieval_R100": {
+    "tested": 100,
+    "query_policy": "original Chinese question; no answer or gold-conditioned query",
+    "historical_small_hybrid_rerank": {"recall_at_1": 0.01, "recall_at_5": 0.03, "recall_at_10": 0.03, "mrr_at_10": 0.0145},
+    "global_small_hybrid_rerank": {"recall_at_1": 0.09, "recall_at_5": 0.19, "recall_at_10": 0.33, "mrr_at_10": 0.14151984126984127},
+    "m3_dense": {"recall_at_1": 0.27, "recall_at_5": 0.57, "recall_at_10": 0.72, "mrr_at_10": 0.40325396825396825, "p50_seconds": 0.07051945000421256},
+    "m3_hybrid": {"recall_at_1": 0.11, "recall_at_5": 0.39, "recall_at_10": 0.58, "mrr_at_10": 0.2401031746031746, "p50_seconds": 0.07928375000483356},
+    "m3_hybrid_base_rerank": {"recall_at_1": 0.22, "recall_at_5": 0.7, "recall_at_10": 0.84, "mrr_at_10": 0.42332142857142857, "p50_seconds": 5.43004245001066}
+  },
+  "memory_projection": {
+    "probes_per_arm": 18,
+    "measurement": "offline replay of saved history; source pointer recall, not answer accuracy",
+    "off": {"historical_recall": 0.0, "new_recall": 0.0},
+    "rules": {"historical_recall": 0.0, "new_recall": 0.7777777777777778},
+    "wide": {"historical_recall": 0.3333333333333333, "new_recall": 1.0}
+  },
+  "limitations": [
+    "AI-scored evidence-supported correctness; independent human semantic review pending.",
+    "Token counts exclude grading, unknown usage and pricing discounts.",
+    "E70 is a subset of M120, not an independent test.",
+    "Historical-to-new results combine several changes; not an isolated compression ablation.",
+    "The post-evaluation capability-answer fix is not included in the 95% result.",
+    "Do not directly compare upstream scores with different retrieval labels, evidence, models or test scope."
+  ]
+}

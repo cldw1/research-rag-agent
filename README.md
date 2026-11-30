@@ -10,6 +10,8 @@ Research RAG Agent 是面向科研文献的智能助手，支持 PDF、DOCX、Ma
 
 在 QASPER Test 的 1,216 道证据检索题上，Hybrid Hit@5 达到 **73.77%**，较 Dense 提高 **6.83 个百分点**。仓库提供评测协议、逐题结果和复现脚本。
 
+**2026-11-30 最新评测：** 后续本地开发版本在 30 组四轮主对话（每个对照臂共 120 轮）中，AI 评分正确且有据的回答达到 **95.00%（114/120）**，较原版本 72.50% 提升 22.50 个百分点；同题已报告生成 Token 降低 **26.85%**。R100 检索采用 BGE-M3 与重排后，Recall@10 达到 **84%**。详见 [最新评测报告](docs/reference_alignment_20261130.md)。此为本地实验结果，非公开主分支代码的复现声明，人工复核尚待完成。
+
 [快速开始](#快速开始) · [使用指南](docs/user_guide.md) · [系统架构](docs/architecture.md) · [评测结果](docs/evaluation.md) · [QASPER 协议](docs/benchmark.md)
 
 ## 核心功能
