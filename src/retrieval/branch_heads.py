@@ -3,7 +3,7 @@
 
 def select_branch_heads(document_ids, fused_by_document, branch_heads, *, first_branch='bm25', top_k=5):
     ids=tuple(document_ids)
-    if (not 2<=len(ids)<=5 or len(set(ids))!=len(ids) or type(top_k) is not int or top_k<1
+    if (len(ids)<2 or len(set(ids))!=len(ids) or type(top_k) is not int or top_k<1
             or first_branch not in ('bm25','dense') or set(fused_by_document)!=set(ids) or set(branch_heads)!=set(ids)):
         raise ValueError('Invalid document scope or anchor budget')
     branches=(first_branch,'dense' if first_branch=='bm25' else 'bm25')

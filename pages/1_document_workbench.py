@@ -56,10 +56,13 @@ with st.sidebar:
         parse_timeout = st.number_input("文档处理时限（秒）", min_value=10, max_value=600, value=120, step=10)
         st.caption("PDF 将识别版面和表格；扫描及图片区域使用 RapidOCR。首次使用需准备模型文件，其他格式沿用现有解析器。")
     encoding = st.selectbox("文本编码", ["auto", "utf-8-sig", "utf-16", "gb18030"])
+    page_limit = st.number_input("PDF 页数上限（0 表示不限）", min_value=0, value=500, step=50)
+    block_limit = st.number_input("结构块上限", min_value=1000, value=50000, step=1000)
     strategy = st.selectbox("分块策略", ["adaptive", "hybrid", "structure", "recursive", "fixed"])
     budget = st.number_input("分块预算", min_value=16, max_value=480, value=480, step=16)
     chars = st.number_input("字符上限", min_value=64, max_value=4000, value=1200, step=64)
     overlap = st.number_input("重叠字符数", min_value=0, max_value=min(256, int(chars) - 1), value=0, disabled=strategy == "hybrid")
+    chunk_limit = st.number_input("每份文档分块数上限", min_value=100, value=10000, step=100)
     if strategy == "hybrid":
         overlap = 0
         st.caption("Hybrid 按文档结构和 Embedding 模型的 Token 预算分块；预览需加载本地 Embedding。来源定位到原始结构块。")
@@ -72,7 +75,7 @@ with st.sidebar:
     show_deleted = st.checkbox("显示已移出文档库的文件")
 
 try:
-    options = ParseOptions(ocr=ocr, ocr_language=language, tessdata=tessdata.strip() or None,
+    options = ParseOptions(max_pages=int(page_limit),max_blocks=int(block_limit),ocr=ocr, ocr_language=language, tessdata=tessdata.strip() or None,
                            text_encoding=encoding, backend=backend,
                            docling_artifacts_path=artifacts, docling_formula=formula,
                            docling_timeout=int(parse_timeout))
@@ -142,7 +145,7 @@ try:
 except StorageError as exc:
     st.error(f"{exc.code}：{exc}")
     st.stop()
-config = ChunkConfig(strategy=strategy, max_tokens=int(budget), max_chars=int(chars), overlap_chars=int(overlap))
+config = ChunkConfig(strategy=strategy, max_tokens=int(budget), max_chars=int(chars), overlap_chars=int(overlap), max_chunks=int(chunk_limit))
 try:
     preview_counter = None
     if strategy == "hybrid":

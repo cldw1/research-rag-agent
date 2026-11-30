@@ -10,6 +10,7 @@ import numpy as np
 from rank_bm25 import BM25Okapi
 
 from src.retrieval.uploaded_pdf_retriever import QUERY_PREFIX, RRF_K
+from src.embedding import semantic_query_text
 
 
 def lexical_tokens(text):
@@ -17,7 +18,17 @@ def lexical_tokens(text):
     return re.findall(r"[a-z0-9]+(?:[-'][a-z0-9]+)*|[\u3400-\u9fff]", text.lower())
 
 
+def lexical_rank_order(bm25, query):
+    tokens = lexical_tokens(query)
+    scores = np.asarray(bm25.get_scores(tokens))
+    # Nonmatching documents must not receive reciprocal rank credit. Actual
+    # matches can have zero or negative IDF in very small document scopes.
+    terms = set(tokens)
+    return [int(i) for i in np.argsort(-scores, kind='stable') if terms.intersection(bm25.doc_freqs[i])]
+
+
 class StructuredDocumentRetriever:
+    supports_lexical_query = True
     has_verified_sections = False  # Never enable HMC-specific section reranking.
 
     def __init__(self, document, chunks, model):
@@ -71,23 +82,28 @@ class StructuredDocumentRetriever:
             raise ValueError("只允许访问当前文档")
         return {"chunks": self.chunks, "bm25": self.bm25, "vectors": self.vectors, "index": self.index}
 
-    def search(self, query, paper_id, top_k=5, candidate_k=50, method="hybrid"):
+    def search(self, query, paper_id, top_k=5, candidate_k=50, method="hybrid", *, lexical_query=None):
         self.get_paper_data(paper_id)
         if not isinstance(query, str) or not query.strip() or top_k < 1 or candidate_k < 1:
             raise ValueError("检索参数无效")
         if method not in ("bm25", "dense", "hybrid"):
             raise ValueError("不支持的检索方法")
+        sparse = query
+        if lexical_query is not None:
+            from src.retrieval.lexical_query import english_sparse_query
+            sparse = english_sparse_query(query, lexical_query)
         count = min(len(self.chunks), max(top_k, candidate_k))
         ranks = {}
         if method in ("bm25", "hybrid"):
-            order = np.argsort(-np.asarray(self.bm25.get_scores(lexical_tokens(query))), kind="stable")[:count]
+            order = lexical_rank_order(self.bm25, sparse)[:count]
             ranks["bm25"] = {int(i): r for r, i in enumerate(order, 1)}
         if method in ("dense", "hybrid"):
-            if len(self.model.tokenizer.encode(QUERY_PREFIX + query, add_special_tokens=True,
+            semantic = semantic_query_text(self.model, query, sparse if lexical_query is not None else None)
+            if len(self.model.tokenizer.encode(semantic, add_special_tokens=True,
                                                truncation=False)) > self.model.max_seq_length:
                 raise ValueError("检索问题超过 Embedding 输入上限，请缩短问题")
             vector = np.ascontiguousarray(self.model.encode(
-                [QUERY_PREFIX + query], normalize_embeddings=True, convert_to_numpy=True,
+                [semantic], normalize_embeddings=True, convert_to_numpy=True,
                 show_progress_bar=False,
             ), dtype=np.float32)
             _, indices = self.index.search(vector, count)

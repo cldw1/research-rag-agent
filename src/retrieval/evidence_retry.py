@@ -1,7 +1,7 @@
 """Bounded, opt-in retrieval after an explicit evidence-insufficiency response.
 
-The gate reads no gold labels. The follow-up query is always the user's original
-question, never instructions or search targets extracted from a document/answer.
+The gate reads no gold labels. Search uses the caller's original or validated
+standalone question, never instructions or targets extracted from evidence.
 """
 
 from dataclasses import dataclass
@@ -81,9 +81,10 @@ def prepare_evidence_retry(retriever, question, paper_id, answer, baseline_sourc
     data = retriever.get_paper_data(paper_id)
     document_ids = list(data.get("document_ids", [str(paper_id)]))
     allowed = set(document_ids)
-    per_document = policy.per_document_search and len(document_ids) > 1
-    if per_document and (not 2 <= len(document_ids) <= 5 or len(allowed) != len(document_ids)):
-        raise ValueError("Retry needs 2–5 distinct selected documents")
+    # Large scopes use two joint branch searches rather than 2*N local calls.
+    per_document = policy.per_document_search and 1 < len(document_ids) <= 5
+    if len(allowed) != len(document_ids):
+        raise ValueError("Retry needs distinct selected documents")
     targets = document_ids if per_document else [paper_id]
     decision.update(retrieval_mode="per_document" if per_document else "joint",
                     retrieval_document_ids=list(targets), new_evidence_counts={did: 0 for did in document_ids})

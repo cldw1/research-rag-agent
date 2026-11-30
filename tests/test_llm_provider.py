@@ -51,6 +51,20 @@ def test_authentication_error_does_not_expose_provider_response_or_key():
     assert error.value.code == "authentication_failed" and credential not in str(error.value)
 
 
+@pytest.mark.parametrize('status,reason',[(400,'请求格式'),(402,'余额不足'),(422,'请求参数'),
+                                        (429,'并发超限'),(500,'内部错误'),(503,'繁忙')])
+def test_http_status_is_actionable_without_exposing_provider_body(status,reason):
+    credential='do-not-persist-this-credential'
+    response=httpx.Response(status,request=httpx.Request('POST','https://example.com'))
+    client=Mock()
+    client.chat.completions.create.side_effect=APIStatusError(credential,response=response,body={'key':credential})
+    provider=OpenAICompatibleProvider(ModelConfig(),credential,client=client,resolver=public_resolver)
+    with pytest.raises(ModelError) as error:
+        provider.complete([{'role':'user','content':'q'}])
+    assert error.value.http_status==status and reason in str(error.value)
+    assert credential not in str(error.value)
+
+
 def test_future_config_subclass_does_not_serialize_credential_fields():
     from dataclasses import dataclass
     @dataclass(frozen=True)

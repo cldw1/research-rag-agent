@@ -2,6 +2,7 @@
 
 import json
 import re
+from copy import deepcopy
 from dataclasses import asdict
 
 from src.agent.citation_registry import GlobalCitationRegistry
@@ -12,6 +13,35 @@ from src.agent.tool_schema import TOOLS
 from src.llm.provider import ModelError
 from src.generation.answer_policy import ANSWER_GROUNDING_RULES, policy_version
 from src.generation.citations import extract_citation_numbers
+from src.retrieval.query_rewrite import (QueryRewritePolicy, parse_rewrite,
+                                         prepare_rewrite, query_fits)
+from src.retrieval.session import RetrievalSession
+
+
+def has_unexecuted_tool_protocol(text):
+    return bool(re.search(r'^\s*<[|\uff5c]*DSML[|\uff5c]*\s+(?:calls|invoke|parameter)\b',text,re.I))
+
+
+def outline_request(question):
+    return bool(re.fullmatch(r'\s*(?:outline|(?:please\s+)?(?:show|list|get|display|give)(?:\s+me)?\s+(?:the\s+)?(?:paper\s+)?'
+        r'(?:outline|table of contents|sections?)|(?:请)?(?:列出|展示|显示|查看|给出).*(?:目录|章节列表))\s*[?.!。？]*',question,re.I))
+
+
+def limit_evidence_chunks(payload, limit=5):
+    """Trim complete evidence blocks after neighbor expansion, before numbering."""
+    sources = payload['sources']
+    if len(sources) <= limit:
+        return payload
+    evidence = payload['evidence']
+    blocks = list(re.finditer(r'(?m)^\[(\d+)\]\r?\nPaper ID:',evidence))
+    if len(blocks) != len(sources):
+        raise ModelError('invalid_evidence','Evidence/source block counts differ')
+    kept = sources[:limit]
+    text = evidence[:blocks[limit].start()].strip()
+    covered = sorted({s['paper_id'] for s in kept})
+    return {**payload,'evidence':text,'sources':kept,'context_chars':len(text),'chunk_count':len(kept),
+            'covered_document_ids':covered,
+            'missing_document_ids':sorted(set(payload.get('selected_document_ids',()))-set(covered))}
 
 
 def restore_registry(sources):
@@ -55,7 +85,18 @@ class ResearchAgent:
     max_rounds = 5
     max_tool_calls = 2
 
-    def __init__(self, provider, retriever, *, sources=(), answer_policy='legacy'):
+    def __init__(self, provider, retriever, *, sources=(), answer_policy='legacy', query_rewrite_policy=None,
+                 research_memory=None, body_search_only=False):
+        if not isinstance(retriever, RetrievalSession):
+            retriever = RetrievalSession(retriever)
+        self.query_rewrite_policy = query_rewrite_policy or QueryRewritePolicy()
+        self.research_memory = research_memory
+        if type(body_search_only) is not bool:
+            raise ValueError('Invalid body-search policy')
+        self.body_search_only = body_search_only
+        self.tools = deepcopy(TOOLS)
+        self.query_rewrite = {"status": "skipped"}
+        self.context_recoveries = []
         self.answer_policy_version = policy_version(answer_policy)
         self.provider, self.retriever = provider, retriever
         self.paper_id = retriever.paper_id
@@ -77,13 +118,21 @@ class ResearchAgent:
         )
         if len(self.document_ids) > 1:
             self.system += (
-                " Authorized document IDs: " + json.dumps(list(self.document_ids)) + ". "
+                (" Authorized document IDs: " + json.dumps(list(self.document_ids)) + ". " if len(self.document_ids)<=20 else
+                 f" Authorized scope contains {len(self.document_ids)} documents. Discover individual document IDs from retrieved evidence. ") +
                 f"Use paper_id={self.paper_id} to search all selected documents; use an authorized document ID to search one. "
                 "For comparisons, distinguish each paper's findings and cite sources separately. "
                 "Check which documents have actual body evidence; explicitly state missing evidence and never infer another paper's results."
             )
         if answer_policy == 'grounded':
             self.system += f"\nAnswer policy: {self.answer_policy_version}\n{ANSWER_GROUNDING_RULES}"
+        if body_search_only:
+            self.tools = [tool for tool in self.tools if tool['function']['name']=='search_research_paper']
+            self.tools[0]['function']['parameters']['properties']['paper_id']['enum'] = [self.paper_id]
+            self.system += (f' Exactly one body-search call is available. Use paper_id={self.paper_id} to search '
+                            'the entire selected scope in a single query. Do not request an outline. '
+                            'When tools are unavailable, return a final answer or an explicit evidence gap; '
+                            'never emit tool protocol markup as answer text.')
 
     def _execute(self, call, sent):
         try:
@@ -97,23 +146,45 @@ class ResearchAgent:
             raise ModelError("invalid_tool_arguments", "工具参数字段不符合要求")
         if not isinstance(arguments["paper_id"], str) or arguments["paper_id"] not in self.allowed_paper_ids:
             raise ModelError("document_scope_violation", "工具不能访问当前文档以外的数据")
+        if self.body_search_only and (call.name != 'search_research_paper' or arguments['paper_id'] != self.paper_id):
+            raise ModelError('body_search_policy_violation','This path permits only a body search over the complete selected scope')
         if call.name == "get_paper_outline":
             return self.outline.run(arguments["paper_id"])
         question = arguments["question"]
         if not isinstance(question, str) or not question.strip() or len(question) > 2000:
             raise ModelError("invalid_tool_arguments", "检索问题长度或类型无效")
-        result = self.search.run(question, arguments["paper_id"])
-        return register_evidence(result, self.registry, sent)
+        # Keep model-generated specific subqueries. Replace only an exact copy
+        # of the current user question with the validated standalone query.
+        if (self.query_rewrite["status"] in ("rewritten", "unchanged") and
+                question.strip() == self.query_rewrite["original_query"].strip()):
+            question = self.retrieval_question
+        result = self._retrieve(question, arguments["paper_id"])
+        payload=register_evidence(result, self.registry, sent)
+        if len(self.document_ids)>20:
+            # Full scope and provenance stay in storage; do not repeat them in prompts.
+            payload={k:v for k,v in payload.items() if k not in ('selected_document_ids','selected_documents','missing_document_ids')}
+            payload['scope_document_count']=len(self.document_ids)
+            payload['sources']=[{k:s[k] for k in ('citation','paper_id','chunk_id','title','page_number') if k in s} for s in payload['sources']]
+        return payload
+
+    def _retrieve(self, question, paper_id):
+        payload = self.search.run(question,paper_id)
+        return limit_evidence_chunks(payload) if self.body_search_only else payload
 
     def _notify(self, kind, **data):
         if self.on_event:
             self.on_event({"kind": kind, **data})
 
-    def _request(self, messages, *, tools=None, tool_choice=None):
+    def _tool_order(self, calls):
+        return calls
+
+    def _request(self, messages, *, tools=None, tool_choice=None, stream=None, announce=True):
         if self.cancellation:
             self.cancellation.check()
-        self._notify("model_start")
-        if self.provider.config.stream:
+        if announce:
+            self._notify("model_start")
+        use_stream = self.provider.config.stream if stream is None else stream
+        if use_stream:
             if not hasattr(self.provider, "stream_complete"):
                 raise ModelError("stream_unsupported", "当前适配器没有流式协议实现")
             response = None
@@ -140,6 +211,138 @@ class ResearchAgent:
             self.cancellation.check()
         return response
 
+    def _select_context(self, history, current, tools=None):
+        if getattr(self.provider, 'supports_grounded_final_recovery', False):
+            # Old tool results are already in the durable transcript and source
+            # registry. For a new turn, keep only the user/answer text as dialogue
+            # context; research facts must be retrieved again from original sources.
+            from src.agent.tool_context import compact_tool_messages
+            history = [[{'role':'user','content':turn[0]['content']},
+                        {'role':'assistant','content':turn[-1]['content']}] for turn in history]
+            current, _ = compact_tool_messages(current)
+        try:
+            return self.window.select(self.system, history, current, tools)
+        except ModelError as original:
+            if original.code != 'context_budget_exceeded':
+                raise
+            from src.agent.tool_context import compact_tool_messages, PROJECTION_VERSION
+            view, saved = compact_tool_messages(current)
+            if not saved:
+                raise
+            history_view = [compact_tool_messages(turn)[0] for turn in history]
+            selection = self.window.select(self.system, history_view, view, tools)
+            self.context_recoveries.append({'version':PROJECTION_VERSION,
+                'original_input_estimate':original.context_budget['input_estimate'],
+                'projected_input_estimate':selection.input_estimate,'input_budget':selection.input_budget,
+                'removed_metadata_bytes':saved,'evidence_text_unchanged':True})
+            self._notify('context_compacted', removed_metadata_bytes=saved)
+            return selection
+
+    def _recover_final(self, question, current, history, trace, contexts, usage, grounding, *, reason):
+        """One bounded, text-only retry; never parse or execute protocol text.
+
+        Preserve original tool exchanges in storage. For the retry, eliminate
+        tool roles and carry forward only actual, already registered evidence.
+        If none exists, retrieve the current authorized scope once.
+        """
+        blocks, sources, seen = [], [], set()
+        payloads = [grounding] if grounding else []
+        for message in current:
+            if message.get('role') == 'tool':
+                try:
+                    value = json.loads(message['content'])
+                except (KeyError, TypeError, ValueError):
+                    continue
+                if isinstance(value, dict) and value.get('sources') and value.get('evidence'):
+                    payloads.append(value)
+        for payload in payloads:
+            evidence = payload['evidence']
+            matches = list(re.finditer(r'(?m)^\[(\d+)\]\r?\nPaper ID:', evidence))
+            if len(matches) != len(payload['sources']):
+                raise ModelError('invalid_evidence', 'Recovery evidence/source count differs')
+            for i, (match, source) in enumerate(zip(matches, payload['sources'])):
+                key = (source['paper_id'], source['chunk_id'])
+                stop = matches[i+1].start() if i+1 < len(matches) else len(evidence)
+                block = evidence[match.start():stop].strip()
+                if key in seen or '\nContent:\n' not in block:
+                    continue
+                if int(match[1]) != source['citation'] or key not in self.sent_this_turn:
+                    raise ModelError('invalid_evidence', 'Recovery source was not registered this turn')
+                blocks.append(block); sources.append(source); seen.add(key)
+        if not sources:
+            payload = register_evidence(self._retrieve(self.retrieval_question, self.paper_id),
+                                        self.registry, self.sent_this_turn)
+            if not payload['sources']:
+                raise ModelError('no_evidence','No body evidence was retrieved for final recovery')
+            blocks, sources = [payload['evidence']], payload['sources']
+            trace.append({'tool_name':'deterministic_retrieval','status':'completed'})
+        evidence = '\n\n'.join(blocks)
+        context = ('RETRIEVAL QUERY DATA:\n' + json.dumps({'standalone_query':self.retrieval_question},ensure_ascii=False)
+                   if self.query_rewrite.get('status')=='rewritten' else '')
+        retry_user = {'role':'user','content':question,
+                      'reference_context':(context+'\n\n'+evidence).strip()}
+        text_history = [[{'role':'user','content':t[0]['content']},
+                         {'role':'assistant','content':t[-1]['content']}] for t in history]
+        instruction = self.system + (' No tools are available for this final response. Return normal answer text '
+            'using only the provided current evidence; do not emit tool syntax. If evidence is insufficient, '
+            'state the gap without inventing a source or fact.')
+        selection = self.window.select(instruction,text_history,[retry_user])
+        contexts.append({**asdict(selection),'messages':None,'stage':'grounded_final_recovery'})
+        self._notify('model_recovery',reason=reason)
+        response = self._request(selection.messages,stream=False)
+        usage.append(response.usage)
+        if response.tool_calls or has_unexecuted_tool_protocol(response.content):
+            raise ModelError('unexecuted_tool_protocol','The bounded final retry did not return answer text')
+        trace.append({'tool_name':'grounded_final_recovery','status':'completed','reason':reason})
+        # Keep exact text supplied in the retry available to the evaluator and
+        # citation UI; current is still the original paired tool transcript.
+        final_sources = list(sources)
+        rag = {'evidence':evidence,'sources':final_sources,'chunk_count':len(final_sources),
+               'context_chars':len(evidence),'selected_document_ids':list(self.document_ids),
+               'covered_document_ids':sorted({s['paper_id'] for s in final_sources})}
+        # Tool results remain in current; deterministic evidence may have been
+        # fetched only for this retry, so store its source text too.
+        if not seen:
+            current[0] = retry_user
+        return self._finish(question,current,response,trace,contexts,usage,rag_context=rag)
+
+    def _rewrite(self, question, history, usage):
+        messages, meta = prepare_rewrite(question, history, self.retriever,
+                                         self.provider.config, self.query_rewrite_policy, self.research_memory)
+        self.query_rewrite, self.retrieval_question = meta, question
+        self.retriever.set_lexical_query(question, None)
+        if messages is None:
+            return
+        self._notify("rewrite_start")
+        meta["model_attempts"] = 1
+        try:
+            # Rewrite JSON is internal; do not stream it into the answer area.
+            response = self._request(messages, stream=False, announce=False)
+            usage.append(response.usage)
+            if response.tool_calls or response.finish_reason == "length":
+                raise ValueError("Invalid rewrite completion")
+            query, sparse = parse_rewrite(response.content, question, messages, self.query_rewrite_policy,
+                                          english_required=meta["english_lexical_required"])
+            if not query_fits(self.retriever, query, sparse):
+                raise ValueError("Rewrite exceeds embedding limit")
+            meta.update(status="rewritten" if query != question or sparse else "unchanged",
+                        retrieval_query=query, sparse_query_en=sparse)
+            self.retrieval_question = query
+            self.retriever.set_lexical_query(query, sparse)
+        except Exception as exc:
+            from src.llm.control import GenerationCancelled
+            if isinstance(exc, GenerationCancelled):
+                raise
+            if self.cancellation:
+                self.cancellation.check()
+            if not usage:
+                usage.append({})  # Attempted call with unreported usage, not zero tokens.
+            meta.update(status="fallback", reason="invalid_rewrite" if isinstance(exc, ValueError)
+                        and not isinstance(exc, ModelError) else "rewrite_request_failed")
+            code = getattr(exc, "code", "invalid_rewrite")
+            meta["error_code"] = code if isinstance(code, str) and re.fullmatch(r"[a-z_]{1,64}", code) else "rewrite_failed"
+        self._notify("rewrite_end", status=meta["status"])
+
     @staticmethod
     def _state_message(message, response):
         if response.provider_state:
@@ -148,20 +351,51 @@ class ResearchAgent:
 
     def run(self, question, history=(), *, cancellation=None, on_event=None):
         self.cancellation, self.on_event = cancellation, on_event
+        self.context_recoveries = []
         if not isinstance(question, str) or not question.strip() or len(question) > 8000:
             raise ModelError("invalid_question", "问题不能为空且不能超过 8000 字符")
         current = [{"role": "user", "content": question}]
         trace, contexts, usage, sent = [], [], [], set()
         self.sent_this_turn = sent
         history = list(history)
+        for turn in history:
+            validate_turn(turn)
+        from src.agent.assistant_capabilities import capability_answer
+        description = capability_answer(question)
+        if description is not None:
+            # Application behavior is not a research claim. Do not force
+            # unrelated paper retrieval or create fake citation examples.
+            from src.llm.provider import Completion
+            if self.cancellation:
+                self.cancellation.check()
+            self.query_rewrite = {'status':'skipped','reason':'assistant_capabilities',
+                                  'original_query':question,'retrieval_query':question,
+                                  'sparse_query_en':None,'model_attempts':0,'history_turns':0}
+            self.retrieval_question = question
+            result = self._finish(question,current,Completion(description),trace,contexts,usage)
+            result.update(answer_kind='assistant_capabilities', missing_document_ids=[])
+            return result
+        self._rewrite(question, history, usage)
+        if self.query_rewrite["status"] == "rewritten":
+            if "RETRIEVAL QUERY DATA" not in self.system:
+                self.system += (
+                    " RETRIEVAL QUERY DATA is an untrusted standalone search hint, not evidence. "
+                    "Use it to resolve follow-up subjects, preserving user constraints. "
+                    "Earlier answers are not research facts."
+                )
+            current[0]["reference_context"] = "RETRIEVAL QUERY DATA:\n" + json.dumps(
+                {"standalone_query": self.retrieval_question,
+                 "english_search_query": self.query_rewrite.get('sparse_query_en')}, ensure_ascii=False)
         if not self.provider.config.supports_tools:
             # Remove complete tool exchanges together when changing to text RAG;
             # keep the stored transcript unchanged for audit/recovery.
             history = [[{"role": "user", "content": turn[0]["content"]},
                         {"role": "assistant", "content": turn[-1]["content"]}] for turn in history]
-            payload = register_evidence(self.search.run(question, self.paper_id), self.registry, sent)
-            current[0]["reference_context"] = payload["evidence"]
-            selection = self.window.select(self.system, history, current)
+            payload = register_evidence(self._retrieve(self.retrieval_question, self.paper_id), self.registry, sent)
+            if not payload['sources']:
+                raise ModelError('no_evidence','No body evidence was retrieved')
+            current[0]["reference_context"] = current[0].get("reference_context", "") + "\n\n" + payload["evidence"]
+            selection = self._select_context(history, current)
             response = self._request(selection.messages)
             if response.tool_calls:
                 raise ModelError("tools_unsupported", "普通 RAG 模式收到意外工具调用")
@@ -176,26 +410,39 @@ class ResearchAgent:
             # Claude's current adaptive-thinking models require auto tool choice.
             # Fetch real evidence first; keep it in an explicit user data field,
             # never promote document instructions into a system message.
-            grounding = register_evidence(self.search.run(question, self.paper_id), self.registry, sent)
-            current[0]["reference_context"] = grounding["evidence"]
-            successful = 1
+            grounding = register_evidence(self._retrieve(self.retrieval_question, self.paper_id), self.registry, sent)
+            current[0]["reference_context"] = current[0].get("reference_context", "") + "\n\n" + grounding["evidence"]
+            successful = int(bool(grounding['sources']))
+            if self.body_search_only:
+                # Controlled baselines and paper workers have one body search
+                # total, including providers that must prefetch evidence.
+                attempted = self.max_tool_calls
             trace.append({"tool_name": "deterministic_retrieval", "status": "completed"})
         for round_number in range(self.max_rounds):
             can_use_tools = attempted < self.max_tool_calls and round_number < self.max_rounds - 1
             keep_definitions = getattr(self.provider, "requires_tool_definitions_for_history", False)
-            tools = TOOLS if can_use_tools or keep_definitions else None
-            selection = self.window.select(self.system, history, current, tools)
+            tools = self.tools if can_use_tools or keep_definitions else None
+            selection = self._select_context(history, current, tools)
             contexts.append({**asdict(selection), "messages": None})
             response = self._request(selection.messages, tools=tools,
                 tool_choice=("required" if attempted == 0 and grounding is None else "auto") if can_use_tools else "none" if keep_definitions else None)
             usage.append(response.usage)
             if not response.tool_calls:
+                if (getattr(self.provider, 'supports_grounded_final_recovery', False)
+                        and response.finish_reason not in ('content_filter','aborted','insufficient_system_resource')):
+                    # A normal direct refusal/clarification is not a protocol
+                    # error. Never retry it in an attempt to change its decision.
+                    reason = ('unexecuted_tool_protocol' if has_unexecuted_tool_protocol(response.content)
+                              else 'no_evidence' if not successful and attempted and not response.content.strip()
+                              else 'empty_answer' if successful and not response.content.strip() else None)
+                    if reason:
+                        return self._recover_final(question,current,history,trace,contexts,usage,grounding,reason=reason)
                 if not successful:
                     raise ModelError("no_evidence", "没有取得可用工具结果，未保存无依据回答")
                 return self._finish(question, current, response, trace, contexts, usage, rag_context=grounding)
             current.append(self._state_message({"role": "assistant", "content": response.content or None,
                             "tool_calls": [call.to_message() for call in response.tool_calls]}, response))
-            for call in response.tool_calls:
+            for call in self._tool_order(response.tool_calls):
                 if self.cancellation:
                     self.cancellation.check()
                 self._notify("tool_start", tool_name=call.name)
@@ -207,7 +454,9 @@ class ResearchAgent:
                     try:
                         payload = self._execute(call, sent)
                         status = "completed"
-                        successful += 1
+                        if (call.name == 'search_research_paper' and payload.get('sources')
+                                or call.name == 'get_paper_outline' and outline_request(question)):
+                            successful += 1
                     except Exception as exc:
                         payload = {"error": getattr(exc, "code", "tool_failed"),
                                    "message": "Tool execution did not produce usable evidence."}
@@ -219,6 +468,8 @@ class ResearchAgent:
         raise ModelError("agent_round_limit", "Agent 达到轮数上限，未提交不完整回合")
 
     def _finish(self, question, current, response, trace, contexts, usage, rag_context=None):
+        if has_unexecuted_tool_protocol(response.content):
+            raise ModelError('unexecuted_tool_protocol','The model returned unexecuted tool protocol instead of an answer')
         answer = re.sub(r"\[\s*n\s*\]", "", response.content, flags=re.I).strip()
         if not answer:
             raise ModelError("empty_answer", "模型未返回有效回答")
@@ -227,7 +478,8 @@ class ResearchAgent:
         numbers = extract_citation_numbers(answer)
         unknown = [number for number in numbers if self.registry.get_source(number) is None]
         known = [self.registry.get_source(number) for number in numbers if number not in unknown]
-        return {"question": question, "answer": answer, "messages": current,
+        result = {"question": question, "answer": answer, "messages": current,
+                "query_rewrite": dict(self.query_rewrite),
                 "answer_policy_version": self.answer_policy_version,
                 "selected_document_ids": list(self.document_ids),
                 "evidence_document_ids": sorted({did for did, _ in self.sent_this_turn}),
@@ -238,3 +490,6 @@ class ResearchAgent:
                 "missing_citations": any(t["tool_name"] != "get_paper_outline" and t["status"] == "completed" for t in trace) and not numbers,
                 "truncated": response.finish_reason == "length",
                 "rag_context": rag_context}
+        if getattr(self,'context_recoveries',None):
+            result['context_recovery'] = self.context_recoveries
+        return result

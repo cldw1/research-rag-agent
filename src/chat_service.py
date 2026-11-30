@@ -11,12 +11,57 @@ class ResearchChatService:
     def __init__(self, conversations):
         self.conversations = conversations
 
-    def ask(self, conversation_id, question, provider, retriever, request_id, *, cancellation=None, on_event=None,
-            retry_policy=None, answer_policy='legacy'):
+    def ask(self, conversation_id, question, provider, retriever, request_id, *, resume_run_id=None,
+            retry_unknown=False, **options):
+        from src.storage.run_checkpoints import RunCheckpoint
+        from src.llm.provider import ModelError
+        checkpoint = None
+        try:
+            if type(retry_unknown) is not bool:
+                raise ModelError('invalid_resume_policy', 'Retry policy must be a boolean')
+            if resume_run_id:
+                checkpoint = RunCheckpoint(self.conversations.documents.root / 'agent_runs', resume_run_id, resume=True)
+                state = checkpoint.state
+                identity = state.get('identity', {})
+                if (identity.get('conversation_id') != conversation_id or identity.get('question') != question
+                        or identity.get('model_config') != provider.config.to_dict() or state.get('committed')):
+                    raise ModelError('checkpoint_mismatch', 'Checkpoint question, conversation or model changed')
+                if any(c['status'] in ('running','unknown') for c in state.get('calls', [])) and not retry_unknown:
+                    raise ModelError('checkpoint_unknown_call', 'Resume must explicitly allow retry of unconfirmed steps')
+                self.conversations.interrupt_for_resume(conversation_id, identity.get('turn_id'), question)
+                options['agent_mode'] = 'multi'
+            return self._ask(conversation_id, question, provider, retriever, request_id,
+                             checkpoint=checkpoint, retry_unknown=retry_unknown, **options)
+        finally:
+            if checkpoint:
+                checkpoint.release()
+
+    def _ask(self, conversation_id, question, provider, retriever, request_id, *, cancellation=None, on_event=None,
+            retry_policy=None, answer_policy='legacy', query_rewrite_policy=None,
+            agent_mode='single', provider_factory=None, multi_agent_policy=None, memory_policy=None,
+            checkpoint=None, retry_unknown=False, single_agent_limits=None, single_agent_body_only=False,
+            rerank_policy=None, reranker=None):
         policy_version(answer_policy)  # Reject invalid choices before creating a turn.
+        from src.agent.multi_runtime import MultiAgentPolicy, select_agent_mode
+        multi_policy = multi_agent_policy or MultiAgentPolicy()
+        selected_mode = select_agent_mode(agent_mode, question, retriever, provider.config, provider_factory, multi_policy)
+        if type(single_agent_body_only) is not bool:
+            raise ValueError('Invalid single-agent body-search setting')
+        if single_agent_limits is not None:
+            allowed = {'max_rounds':(2,5),'max_tool_calls':(1,2)}
+            if (not isinstance(single_agent_limits,dict) or set(single_agent_limits)-set(allowed)
+                    or any(type(v) is not int or not allowed[k][0] <= v <= allowed[k][1] for k,v in single_agent_limits.items())):
+                raise ValueError('Invalid single-agent evaluation limits')
         if cancellation:
             cancellation.check()
         details = self.conversations.details(conversation_id, require_active=True)
+        if agent_mode == 'auto' and selected_mode == 'single':
+            from src.retrieval.query_rewrite import needs_history
+            completed = [t for t in self.conversations.history(conversation_id) if t['status']=='completed']
+            if (completed and completed[-1]['result'].get('agent_mode') == 'multi' and needs_history(question)
+                    and callable(provider_factory) and provider.config.supports_tools
+                    and 2 <= len(details['documents']) <= multi_policy.max_documents):
+                selected_mode = 'multi'
         expected = {item["document_id"]: item["index_id"] for item in details["documents"]}
         actual = getattr(retriever, "document_bindings", None)
         if actual is None:
@@ -29,7 +74,8 @@ class ResearchChatService:
         cancel_key = cancellation.register(lambda: self.conversations.cancel(conversation_id, turn_id)) if cancellation else None
         try:
             history = []
-            for turn in self.conversations.history(conversation_id):
+            turns = self.conversations.history(conversation_id)
+            for turn in turns:
                 if turn["status"] != "completed":
                     continue
                 old = turn["model_config"]
@@ -41,17 +87,56 @@ class ResearchChatService:
                 else:
                     messages = turn["messages"]
                 history.append(messages)
-            retrieval_session=RetrievalSession(retriever)
-            agent = ResearchAgent(provider, retrieval_session, sources=self.conversations.sources(conversation_id),
-                                  answer_policy=answer_policy)
+            retrieval_session=RetrievalSession(retriever, rerank_policy=rerank_policy, reranker=reranker)
+            from src.agent.research_memory import ResearchMemory
+            memory = ResearchMemory.from_turns(expected, retriever.chunks, turns, policy=memory_policy)
+            agent_type, agent_options = ResearchAgent, {}
+            if selected_mode == 'single':
+                agent_options['body_search_only'] = single_agent_body_only
+            if selected_mode == 'multi':
+                from src.agent.multi_research import MultiResearchAgent
+                agent_type = MultiResearchAgent
+                from src.storage.run_checkpoints import implementation_fingerprint
+                from src.storage.artifacts import fingerprint
+                from dataclasses import asdict
+                agent_options = dict(provider_factory=provider_factory, policy=multi_policy,
+                    checkpoint_dir=self.conversations.documents.root / 'agent_runs',
+                    checkpoint=checkpoint, retry_unknown=retry_unknown, hold_checkpoint=True,
+                    run_identity={'conversation_id': conversation_id, 'turn_id': turn_id,
+                                  'question': question, 'history': fingerprint(history), 'memory': fingerprint(memory.to_dict()),
+                                  'memory_policy': asdict(memory.policy), 'citations': fingerprint(self.conversations.sources(conversation_id)),
+                                  'code': implementation_fingerprint(), 'answer_policy': answer_policy,
+                                  'rewrite_policy': repr(query_rewrite_policy),
+                                  'rerank_policy': repr(rerank_policy),
+                                  'corpus': fingerprint(retriever.chunks),
+                                  'document_bindings': expected, 'model_config': provider.config.to_dict()})
+            agent = agent_type(provider, retrieval_session, sources=self.conversations.sources(conversation_id),
+                               answer_policy=answer_policy, query_rewrite_policy=query_rewrite_policy,
+                               research_memory=memory, **agent_options)
+            if selected_mode == 'single' and single_agent_limits:
+                for name, value in single_agent_limits.items():
+                    setattr(agent, name, value)
             result = agent.run(question, history, cancellation=cancellation, on_event=on_event)
-            if retry_policy and retry_policy.enabled:
+            if selected_mode == 'single' and retry_policy and retry_policy.enabled:
                 from src.agent.evidence_retry import apply_evidence_retry
                 result = apply_evidence_retry(agent, result, history, retry_policy)
             if cancellation:
                 cancellation.check()
+            result['agent_mode'] = selected_mode
             result['retrieval_settings']=retrieval_session.snapshot()
+            for settings in result.get('worker_retrieval_settings', []):
+                result['retrieval_settings']['body_searches'].extend(settings.get('body_searches', []))
+            memory.update(question, result)
+            result['research_memory'] = memory.to_dict()
+            result['memory_stats'] = memory.stats()
             self.conversations.complete(conversation_id, turn_id, result)
+            if selected_mode == 'multi':
+                try:
+                    agent.runtime.committed()
+                except OSError:
+                    # The SQL answer has already committed. A diagnostic write
+                    # failure must not turn it into a failed generation.
+                    result['checkpoint_warning'] = 'commit_metadata_write_failed'
             return result
         except Exception as exc:
             if cancellation and cancellation.event.is_set():
@@ -62,3 +147,6 @@ class ResearchChatService:
         finally:
             if cancellation:
                 cancellation.unregister(cancel_key)
+            runtime = getattr(locals().get('agent'), 'runtime', None)
+            if runtime and runtime.checkpoint:
+                runtime.checkpoint.release()

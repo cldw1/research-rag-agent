@@ -317,7 +317,10 @@ class ResearchRAGPipeline:
         # C. 选择上下文构建方式
         # ----------------------------------
 
-        if method == "top5":
+        if getattr(self.retriever, 'frozen_evidence', False):
+            candidates = top5
+            expansion_mode = 'frozen_evaluation_evidence'
+        elif method == "top5":
 
             candidates = top5
 
@@ -433,6 +436,11 @@ class ResearchRAGPipeline:
             "context_chars": len(context),
             "chunk_count": len(sources),
             "sources": sources,
+            "evidence_ranking": [{"chunk_id":item['chunk_id'],
+                "source_role":item.get('source_role','retrieved'),
+                "rank":int(item.get('rank') or position),
+                "rrf_score":float(item['rrf_score']) if item.get('rrf_score') is not None else None}
+                for position,item in enumerate(candidates,1) if item['chunk_id'] in source_ids],
             "context": context,
             "prompt": prompt
         }

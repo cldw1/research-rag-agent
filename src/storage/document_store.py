@@ -230,6 +230,22 @@ class LocalDocumentStore:
             version = session.get(ParsedVersion, record.current_parse_id) if record.current_parse_id else None
             return self._structured(record, version)
 
+    def read_original(self, document_id, *, include_deleted=False):
+        """Return verified owned bytes; callers never accept or expose a file path."""
+        with Session(self.engine) as session:
+            record = self._require_document(session, document_id, include_deleted=include_deleted)
+            return self._check_object(record).read_bytes(), record.filename, record.file_type
+
+    def get_indexed_document(self, document_id, index_id):
+        """Read the exact parse bound to a historical citation, without loading BGE."""
+        with Session(self.engine) as session:
+            record = self._require_document(session, document_id)
+            self._check_object(record)
+            index = session.get(IndexVersion, index_id)
+            if index is None or index.document_id != document_id:
+                raise StorageError("invalid_index", "索引不属于该文档")
+            return self._structured(record, session.get(ParsedVersion, index.parse_id))
+
     def reparse(self, document_id, options=None, progress=None):
         with Session(self.engine) as session:
             record = self._require_document(session, document_id)
@@ -344,8 +360,8 @@ class LocalDocumentStore:
         if evidence_order not in ('rrf','bm25_first','dense_first'):
             raise StorageError('invalid_retrieval_settings','不支持的多文档证据顺序')
         ids = list(document_ids)
-        if not 1 <= len(ids) <= 5 or len(set(ids)) != len(ids):
-            raise StorageError("invalid_document_selection", "请选择 1–5 篇不同的已索引文档")
+        if not ids or any(not isinstance(did,str) or not did for did in ids) or len(set(ids)) != len(ids):
+            raise StorageError("invalid_document_selection", "请选择不同的已索引文档，且至少选择一篇")
         members = [self.load_retriever(did, model, profile) for did in ids]
         if len(members) == 1:
             if evidence_order!='rrf':

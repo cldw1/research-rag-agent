@@ -1,6 +1,6 @@
 # 科研问答评测：2026-11-30
 
-本报告记录 Research RAG Agent 本地开发版本的真实模型评测与离线检索实验。参考题集来自 [PaperAgent 固定版本](https://github.com/DaoshanGui/PaperAgent/tree/6fcc1a0738d126d8b1ebabcfa8fd296d5f8dab6b)，包含 20 篇论文及其模型辅助构建的题目。这里发布实验结果与协议摘要；评测时的本地源代码快照尚未随本次成绩汇总同步到公开主分支。
+本报告记录 Research RAG Agent 的真实模型评测与离线检索实验。参考题集来自 [PaperAgent 固定版本](https://github.com/DaoshanGui/PaperAgent/tree/6fcc1a0738d126d8b1ebabcfa8fd296d5f8dab6b)，包含 20 篇论文及其模型辅助构建的题目。这里发布实验结果与协议摘要；当前代码包含测评后局部修复，因此并非评测时源代码的逐字节快照。请以结构化记录中的实验指纹及下文评测口径为准。
 
 ## 1. 核心结果
 

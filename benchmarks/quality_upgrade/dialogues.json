@@ -1,0 +1,208 @@
+{
+  "version": "quality-upgrade-dialogues-v1",
+  "annotation": "AI-authored development dialogues; no independent correctness labels. Source-case reference points are not automatic gold for edited follow-ups.",
+  "dialogues": [
+    {
+      "id": "rag-lora-reading",
+      "turns": [
+        {
+          "source_case": "md-01",
+          "source_variant": "D",
+          "question": "Compare which components RAG and LoRA train or freeze. Keep the two papers separate; do not infer reasons that the supplied evidence does not state.",
+          "probe": false
+        },
+        {
+          "source_case": "md-01",
+          "source_variant": "D",
+          "question": "For the first paper, explain its stated reason for keeping a component fixed. Keep the earlier evidence restriction.",
+          "probe": false
+        },
+        {
+          "source_case": "md-01",
+          "source_variant": "D",
+          "question": "Now explain the second paper separately, retaining that restriction.",
+          "probe": false
+        },
+        {
+          "source_case": "md-03",
+          "source_variant": "D",
+          "question": "Compare their deployment-time changes. Keep units and paper attribution separate.",
+          "probe": false
+        },
+        {
+          "source_case": "md-03",
+          "source_variant": "D",
+          "question": "Does the first operation mean the same thing as the second? Explain only what the sources establish.",
+          "probe": false
+        },
+        {
+          "source_case": "md-09",
+          "source_variant": "D",
+          "question": "Report the RAG corpus and the LoRA checkpoint size separately, with the units and measurement conditions supplied.",
+          "probe": false
+        },
+        {
+          "source_case": "md-09",
+          "source_variant": "D",
+          "question": "Explain why these two sizes are not automatically comparable. Retain the units restriction.",
+          "probe": false
+        },
+        {
+          "source_case": "md-05",
+          "source_variant": "D",
+          "question": "Compare their evaluation tasks without turning task differences into a quality ranking.",
+          "probe": false
+        },
+        {
+          "source_case": "md-01",
+          "source_variant": "D",
+          "question": "Return to the components discussed at the beginning. Which parts are trained or fixed? Preserve the original evidence restriction.",
+          "probe": true
+        },
+        {
+          "source_case": "md-01",
+          "source_variant": "D",
+          "question": "For that comparison, list the points still missing from the provided evidence.",
+          "probe": true
+        },
+        {
+          "source_case": "md-03",
+          "source_variant": "D",
+          "question": "New topic: only discuss deployment operations now. Do not carry over the earlier size-comparison task.",
+          "probe": false
+        },
+        {
+          "source_case": "md-03",
+          "source_variant": "D",
+          "question": "For the first of those operations, what is changed and what remains unchanged?",
+          "probe": true
+        },
+        {
+          "source_case": "md-03",
+          "source_variant": "D",
+          "question": "And what about the second operation? Keep the current deployment-only scope.",
+          "probe": false
+        },
+        {
+          "source_case": "md-05",
+          "source_variant": "D",
+          "question": "New topic: identify the evaluation tasks for each paper, with no unsupported cross-paper ranking.",
+          "probe": false
+        },
+        {
+          "source_case": "md-05",
+          "source_variant": "D",
+          "question": "Which metrics does the first paper use in that evaluation? Preserve the current no-ranking constraint.",
+          "probe": true
+        },
+        {
+          "source_case": "md-05",
+          "source_variant": "D",
+          "question": "Summarize the current comparison and identify unresolved requests; do not revive the old deployment question.",
+          "probe": true
+        }
+      ]
+    },
+    {
+      "id": "transformer-lora-reading",
+      "turns": [
+        {
+          "source_case": "md-02",
+          "source_variant": "D",
+          "question": "Compare the Transformer attention projections with the projection matrices targeted by LoRA. Preserve paper identity and do not claim a causal performance ranking.",
+          "probe": false
+        },
+        {
+          "source_case": "md-02",
+          "source_variant": "D",
+          "question": "Explain the first mechanism in that comparison, retaining the attribution restriction.",
+          "probe": false
+        },
+        {
+          "source_case": "md-02",
+          "source_variant": "D",
+          "question": "Which projections does the second paper target? Keep the current comparison scope.",
+          "probe": false
+        },
+        {
+          "source_case": "md-04",
+          "source_variant": "D",
+          "question": "Separately report the hardware and training schedules of the two papers, preserving units and conditions.",
+          "probe": false
+        },
+        {
+          "source_case": "md-04",
+          "source_variant": "D",
+          "question": "Does the evidence permit a direct training-efficiency ranking? Explain the limitations.",
+          "probe": false
+        },
+        {
+          "source_case": "md-06",
+          "source_variant": "D",
+          "question": "Report Transformer BLEU and LoRA parameter/memory figures separately; never mix their units.",
+          "probe": false
+        },
+        {
+          "source_case": "md-06",
+          "source_variant": "D",
+          "question": "Which conditions are necessary to interpret those numbers? Retain the units constraint.",
+          "probe": false
+        },
+        {
+          "source_case": "md-07",
+          "source_variant": "D",
+          "question": "Compare sequence-length and rank-related limitations only to the extent the supplied passages support them.",
+          "probe": false
+        },
+        {
+          "source_case": "md-02",
+          "source_variant": "D",
+          "question": "Return to the attention projections from the first turn. Restate the two paper-specific findings without a causal ranking.",
+          "probe": true
+        },
+        {
+          "source_case": "md-02",
+          "source_variant": "D",
+          "question": "What remains unverified in that explanation?",
+          "probe": true
+        },
+        {
+          "source_case": "md-11",
+          "source_variant": "D",
+          "question": "New topic: report training hardware. If joules per token are absent, say so rather than estimating them.",
+          "probe": false
+        },
+        {
+          "source_case": "md-11",
+          "source_variant": "D",
+          "question": "Can the second paper provide that missing energy measurement? Preserve the no-estimation restriction.",
+          "probe": true
+        },
+        {
+          "source_case": "md-11",
+          "source_variant": "D",
+          "question": "What can be answered from the first paper instead? Keep the current hardware topic.",
+          "probe": false
+        },
+        {
+          "source_case": "md-06",
+          "source_variant": "D",
+          "question": "New topic: compare reported numerical results with their original tasks and units, without treating them as one benchmark.",
+          "probe": false
+        },
+        {
+          "source_case": "md-06",
+          "source_variant": "D",
+          "question": "What were the units constraint and the comparability limitation in the previous turn?",
+          "probe": true
+        },
+        {
+          "source_case": "md-06",
+          "source_variant": "D",
+          "question": "Give a final evidence-backed summary within the current scope and explicitly list missing measurements.",
+          "probe": true
+        }
+      ]
+    }
+  ]
+}

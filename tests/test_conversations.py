@@ -43,9 +43,12 @@ def test_restart_recovers_complete_messages_and_stable_citation_numbers(resource
         assert conversations.sources(cid)[0]["citation"] == 1
         restored = reopened.load_retriever(resource.document.document_id, resource.model, resource.profile)
         provider = tool_answer(resource, call_id="second")
+        provider.responses.insert(0, Completion(json.dumps({
+            "standalone_query": "再解释一下 momentum 方法", "sparse_query_en": "Explain the momentum method again."},
+            ensure_ascii=False)))
         second = ResearchChatService(conversations).ask(cid, "再解释一下", provider, restored, "second")
         assert second["cited_numbers"] == [1]
-        assert "Momentum uses a position update" in provider.requests[1]["messages"][-1]["content"]
+        assert "Momentum uses a position update" in provider.requests[-1]["messages"][-1]["content"]
     finally:
         reopened.close()
 

@@ -92,11 +92,12 @@ def test_expanded_signal_is_explicitly_opted_in_and_uses_no_answer_labels():
         assert insufficiency_signal(text, include_passive=True) is None
 
 
-def test_more_than_five_papers_is_rejected_before_retrieval():
+def test_large_library_retry_uses_two_joint_searches_instead_of_per_paper_calls():
     retriever, _, _, sources = scoped_fixture(6)
-    with pytest.raises(ValueError, match='2–5'):
-        prepare_evidence_retry(retriever, 'Compare', 'scope', 'Insufficient evidence', sources, policy=POLICY)
-    retriever.search.assert_not_called()
+    result=prepare_evidence_retry(retriever, 'Compare', 'scope', 'Insufficient evidence', sources, policy=POLICY)
+    assert result['retrieval_mode']=='joint' and result['retrieval_calls']==2
+    assert retriever.search.call_count==2
+    assert all(call.kwargs['paper_id']=='scope' for call in retriever.search.call_args_list)
 
 
 @pytest.fixture

@@ -34,10 +34,14 @@ def collection(tmp_path):
     r.store.close()
 
 
-def provider(r, call_id="search", target=None):
-    return FakeProvider(r.config, [Completion(tool_calls=(ToolCall(call_id, "search_research_paper",
+def provider(r, call_id="search", target=None, *, rewrite=None):
+    value = FakeProvider(r.config, [Completion(tool_calls=(ToolCall(call_id, "search_research_paper",
         json.dumps({"paper_id": target or r.retriever.paper_id, "question": "momentum experiment methods"})),)),
         Completion("第一篇讨论动量 [1]，第二篇描述对照实验 [2]。")])
+    if rewrite:
+        value.responses.insert(0, Completion(json.dumps({'standalone_query': rewrite,
+            'sparse_query_en': 'Compare the two papers.'}, ensure_ascii=False)))
+    return value
 
 
 def test_saved_vectors_are_combined_without_document_encoding_and_queries_encode_once(collection):
@@ -58,7 +62,7 @@ def test_saved_vectors_are_combined_without_document_encoding_and_queries_encode
 def test_agent_persists_both_papers_and_restores_stable_citations(collection):
     r = collection
     service = ResearchChatService(r.conversations)
-    first = service.ask(r.cid, "比较两篇方法", provider(r), r.retriever, "first")
+    first = service.ask(r.cid, "比较两篇方法", provider(r, rewrite="比较两篇方法"), r.retriever, "first")
     assert set(first["evidence_document_ids"]) == set(r.ids)
     assert not first["missing_document_ids"]
     assert {s["paper_id"] for s in first["cited_sources"]} == set(r.ids)
@@ -74,7 +78,7 @@ def test_agent_persists_both_papers_and_restores_stable_citations(collection):
         details = conversations.details(r.cid)
         assert [item["document_id"] for item in details["documents"]] == r.ids
         retriever = reopened.load_scoped_retriever(r.ids, r.model, r.profile)
-        second = ResearchChatService(conversations).ask(r.cid, "继续比较", provider(r, "second"), retriever, "second")
+        second = ResearchChatService(conversations).ask(r.cid, "继续比较", provider(r, "second", rewrite="继续比较两篇方法"), retriever, "second")
         assert second["cited_numbers"] == [1, 2]
         assert conversations.sources(r.cid) == sources
     finally:
@@ -83,11 +87,11 @@ def test_agent_persists_both_papers_and_restores_stable_citations(collection):
 
 def test_request_idempotency_does_not_repeat_multi_document_generation(collection):
     r = collection
-    model = provider(r)
+    model = provider(r, rewrite="比较")
     service = ResearchChatService(r.conversations)
     first = service.ask(r.cid, "比较", model, r.retriever, "same")
     assert service.ask(r.cid, "比较", model, r.retriever, "same") == first
-    assert len(model.requests) == 2
+    assert len(model.requests) == 3
 
 
 def test_tools_can_target_one_selected_paper_but_never_an_unselected_paper(collection):
@@ -188,7 +192,7 @@ def test_budget_limited_context_reports_which_paper_has_no_evidence(collection):
 
 @pytest.mark.parametrize("ids", [[], ["same", "same"], ["a", "b", "c", "d", "e", "f"], [None]])
 def test_invalid_document_sets_are_rejected_without_partial_conversations(collection, ids):
-    with pytest.raises(StorageError, match="1–5"):
+    with pytest.raises(StorageError, match="请选择|不存在"):
         collection.conversations.create(ids, collection.config)
     assert len(collection.conversations.list()) == 1
 

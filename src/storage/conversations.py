@@ -16,7 +16,8 @@ from src.storage.models import (ChunkRecord, CitationRecord, ConversationDocumen
                                 DocumentRecord, IndexVersion, MessageRecord, SchemaVersion)
 
 
-MAX_CONVERSATION_DOCUMENTS = 5
+# Scope size is limited by available storage/resources, not a fixed paper count.
+MAX_CONVERSATION_DOCUMENTS = None
 
 
 def source_location_label(source):
@@ -55,7 +56,7 @@ class ConversationStore:
             return [(conversation.document_id, conversation.index_id)]
         rows = list(session.scalars(select(ConversationDocument).where(
             ConversationDocument.conversation_id == conversation.id).order_by(ConversationDocument.position)))
-        if (not 1 <= len(rows) <= MAX_CONVERSATION_DOCUMENTS or rows[0].position != 0
+        if (not rows or rows[0].position != 0
                 or (rows[0].document_id, rows[0].index_id) != (conversation.document_id, conversation.index_id)
                 or [row.position for row in rows] != list(range(len(rows)))):
             raise StorageError("invalid_conversation_scope", "会话文档集合与索引范围无效")
@@ -82,9 +83,9 @@ class ConversationStore:
             raise StorageError("invalid_model_config", "模型配置必须使用不含凭据的标准结构")
         title = self._title(title)
         ids = [document_id] if isinstance(document_id, str) else document_id
-        if (not isinstance(ids, (list, tuple)) or not 1 <= len(ids) <= MAX_CONVERSATION_DOCUMENTS
+        if (not isinstance(ids, (list, tuple)) or not ids
                 or any(not isinstance(item, str) or not item for item in ids) or len(set(ids)) != len(ids)):
-            raise StorageError("invalid_document_selection", "请选择 1–5 篇不同的已索引文档")
+            raise StorageError("invalid_document_selection", "请选择不同的已索引文档，且至少选择一篇")
         with write_session(self.engine) as session:
             version = session.scalar(select(SchemaVersion.version))
             if len(ids) > 1 and version < 3:
@@ -205,6 +206,22 @@ class ConversationStore:
                     "error_code": turn.error_code, "model_config": turn.model_config,
                     "result": turn.result, "messages": [message.data for message in messages]})
             return output
+
+    def interrupt_for_resume(self, conversation_id, turn_id, question):
+        """Caller must hold the original run's exclusive process lease."""
+        with write_session(self.engine) as session:
+            conversation = self._guard(session, conversation_id, require_active=True)
+            turn = session.get(ConversationTurn, turn_id)
+            if not turn or turn.conversation_id != conversation_id or turn.question != question:
+                raise StorageError('checkpoint_turn_mismatch', 'Checkpoint belongs to a different turn')
+            if turn.status == 'completed':
+                raise StorageError('checkpoint_already_committed', 'The original answer is already saved')
+            if conversation.active_turn_id and conversation.active_turn_id != turn_id:
+                raise StorageError('conversation_busy', 'Another turn is already running')
+            if turn.status == 'running':
+                turn.status, turn.error_code, turn.updated_at = 'interrupted', 'checkpoint_resumed', timestamp()
+            if conversation.active_turn_id == turn_id:
+                conversation.active_turn_id = None
 
     def sources(self, conversation_id):
         with Session(self.engine) as session:

@@ -45,7 +45,7 @@ class ParseOptions:
     docling_formula: bool = False
 
     def __post_init__(self):
-        if min(self.max_bytes, self.max_pages, self.max_blocks, self.max_archive_bytes) < 1:
+        if min(self.max_bytes, self.max_blocks, self.max_archive_bytes) < 1 or type(self.max_pages) is not int or self.max_pages < 0:
             raise ValueError("文档处理上限必须大于 0")
         if not 72 <= self.ocr_dpi <= 300 or self.min_text_chars < 1:
             raise ValueError("OCR DPI 应为 72–300，文本阈值必须大于 0")
@@ -236,8 +236,8 @@ class UnifiedDocumentParser:
         with doc:
             if doc.needs_pass:
                 raise DocumentParseError("encrypted_pdf", "暂不支持需要密码的 PDF")
-            if len(doc) > self.options.max_pages:
-                raise DocumentParseError("too_many_pages", "PDF 页数超过配置上限")
+            if self.options.max_pages and len(doc) > self.options.max_pages:
+                raise DocumentParseError("too_many_pages", f"PDF 共 {len(doc)} 页，超过当前 {self.options.max_pages} 页上限；请在解析设置中提高页数上限后重试")
             info = doc.metadata or {}
             for i in range(len(doc)):
                 try:

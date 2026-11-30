@@ -23,8 +23,16 @@ class PaperOutlineTool:
         members = getattr(self.retriever, "document_retrievers", None)
         if members and paper_id == self.retriever.paper_id:
             self.retriever.get_paper_data(paper_id)  # Check every bound index before exposing metadata.
+            shown = list(members.items())[:20]
+            outlines=[PaperOutlineTool(member).run(did) for did,member in shown]
+            if len(members)>5:
+                for outline in outlines:
+                    sections=outline['sections']
+                    outline['sections']=[{**s,'section_name':s['section_name'][:100]} for s in sections[:3]]
+                    outline['outline_truncated']=len(sections)>3
             return {"tool_name": self.name, "paper_id": paper_id,
-                    "documents": [PaperOutlineTool(member).run(did) for did, member in members.items()]}
+                    "documents":outlines,
+                    "document_count":len(members),"outline_truncated":len(members)>len(shown)}
 
         paper_data = self.retriever.get_paper_data(
             paper_id

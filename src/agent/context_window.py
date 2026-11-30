@@ -65,8 +65,11 @@ class SlidingWindow:
             validate_turn(turn)
         budget = self.config.context_window - self.config.max_output_tokens - self.config.safety_margin
         base = [{"role": "system", "content": system}]
-        if self.counter.count(base + current, tools) > budget:
-            raise ModelError("context_budget_exceeded", "当前问题、工具和证据已超出输入预算，请增加预算或缩小文档分块/证据范围")
+        estimate = self.counter.count(base + current, tools)
+        if estimate > budget:
+            error = ModelError("context_budget_exceeded", "当前问题、工具和证据已超出输入预算，请增加预算或缩小文档分块/证据范围")
+            error.context_budget = {'input_estimate':estimate,'input_budget':budget,'count_method':self.counter.method}
+            raise error
         start = 0
         while True:
             messages = base + [message for turn in history[start:] for message in turn] + current

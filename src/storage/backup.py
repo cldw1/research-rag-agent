@@ -34,6 +34,8 @@ def create_backup(store, destination):
                 verify_index(store.root, index["artifact_path"], index["manifest"])
                 paths.update(f"{index['artifact_path']}/{name}"
                              for name in ("manifest.json", "index.faiss", "vectors.npy"))
+            # Atomic checkpoint JSON is portable; process lease files are not.
+            paths.update(str(p.relative_to(store.root)).replace('\\','/') for p in (store.root / 'agent_runs').glob('*.json'))
             for relative in sorted(paths):
                 source = safe_path(store.root, relative)
                 target = safe_path(destination, relative)
@@ -44,6 +46,13 @@ def create_backup(store, destination):
                 with sqlite3.connect(destination / "catalog.sqlite") as target:
                     source.backup(target)
             files["catalog.sqlite"] = file_hash(destination / "catalog.sqlite")
+            # Optional web jobs/annotations share the same library backup contract.
+            workspace = store.root / "workspace.sqlite3"
+            if workspace.exists():
+                with sqlite3.connect(workspace) as source:
+                    with sqlite3.connect(destination / "workspace.sqlite3") as target:
+                        source.backup(target)
+                files["workspace.sqlite3"] = file_hash(destination / "workspace.sqlite3")
         finally:
             connection.rollback()
     # Manifest is written last: incomplete backups do not look complete.
@@ -82,4 +91,8 @@ def restore_backup(source, destination):
         connection.execute("UPDATE ingestion_jobs SET lease_until='1970-01-01T00:00:00+00:00' WHERE status='running'")
         if connection.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='conversation_turns'").fetchone():
             connection.execute("UPDATE conversation_turns SET lease_until='1970-01-01T00:00:00+00:00' WHERE status='running'")
+    if "workspace.sqlite3" in manifest["files"]:
+        with sqlite3.connect(destination / "workspace.sqlite3") as connection:
+            connection.execute("UPDATE jobs SET status='error',error=? WHERE status IN ('queued','running')",
+                               ('从备份恢复的任务未自动重试，请重新提交。',))
     return destination

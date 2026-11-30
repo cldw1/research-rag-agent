@@ -12,3 +12,8 @@ python-dotenv==1.2.4
 openai==3.41.0
 httpx2==2.16.0
 SQLAlchemy==2.0.43
+# Local web workspace (already present in the verified environment).
+starlette==1.10.0
+uvicorn==0.54.0
+python-multipart==0.0.33
+markdown-it-py==4.2.0

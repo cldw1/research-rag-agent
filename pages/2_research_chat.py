@@ -116,8 +116,8 @@ with st.sidebar:
 
     st.divider()
     indexed = {item["document_id"]: item for item in documents.list_documents() if item["index_id"]}
-    selected_documents = st.multiselect("新会话使用的文档（最多 5 篇）", list(indexed),
-        default=list(indexed)[:1], max_selections=5 if schema_version >= 3 else 1,
+    selected_documents = st.multiselect("新会话使用的文档", list(indexed),
+        default=list(indexed)[:1], max_selections=None if schema_version >= 3 else 1,
         format_func=lambda value: indexed[value]["filename"] + " · " + value[-8:]) if indexed else []
     if st.button("新建会话", disabled=not selected_documents or config is None):
         st.session_state["research_conversation_id"] = conversations.create(selected_documents, config)
@@ -145,6 +145,15 @@ with st.sidebar:
         key='research_evidence_order')
     st.caption('首位优先可能挤掉其他相关片段。仅用于多篇联合检索，单篇取证和补检沿用各自规则。')
 evidence_order=selected_order if len(selected_names)>1 else 'rrf'
+with st.sidebar:
+    agent_mode = st.selectbox('Agent 协作模式', ['auto', 'single', 'multi'],
+        format_func=lambda mode: {'auto':'自动：跨论文比较时协作', 'single':'单 Agent', 'multi':'多 Agent（需 2–5 篇）'}[mode],
+        key='research_agent_mode')
+    memory_enabled = st.checkbox('科研记忆与上下文压缩', value=True, key='research_memory_enabled')
+    claim_audit = st.checkbox('逐项核验与部分回答', value=True, key='research_claim_audit')
+    rerank_enabled = st.checkbox('Cross-Encoder 重排序', value=False, key='research_rerank')
+    st.caption('重排序使用本地缓存；不可用时保留原检索顺序并记录。')
+    st.caption('协作最多同时运行 2 个论文 Agent，答案通过证据核验后显示。')
 task = st.session_state.get("research_generation_task")
 busy = task is not None and task.snapshot()["status"] == "running"
 notice = st.session_state.pop("research_generation_notice", None)
@@ -228,6 +237,7 @@ for turn in history:
             st.json({"context": result["context_selections"], "usage": result["request_usage"],
                      "model_calls": result["model_calls"], "tool_calls": result["tool_calls"],
                      "answer_policy_version":result.get("answer_policy_version"),
+                     "query_rewrite":result.get("query_rewrite"),
                      'retrieval_settings':settings}, expanded=False)
 
 if not key:
@@ -263,6 +273,17 @@ enabled = bool(key and config is not None and scope_active and not busy)
 latest_completed = next((turn for turn in reversed(history) if turn["status"] == "completed"), None)
 latest_failed = next((turn for turn in reversed(history) if turn["status"] in ("failed", "cancelled", "interrupted")), None)
 retry_question = None
+resume_run_id, retry_unknown = None, False
+from src.storage.run_checkpoints import list_checkpoints
+saved_runs = list_checkpoints(documents.root / 'agent_runs', selected_id)
+if saved_runs:
+    with st.expander('恢复未完成的协作任务'):
+        chosen_run = st.selectbox('保存的任务', saved_runs,
+            format_func=lambda run: run['question'][:80] + f"（已取证 {run['completed_tasks']} 项）")
+        label = '从断点继续并重试未确认步骤' if chosen_run['unknown_calls'] else '从断点继续'
+        if st.button(label, disabled=not enabled):
+            retry_question = chosen_run['question']
+            resume_run_id, retry_unknown = chosen_run['run_id'], chosen_run['unknown_calls'] > 0
 retry_columns = st.columns(2)
 with retry_columns[0]:
     if st.button("重新生成最近回答", disabled=not enabled or latest_completed is None):
@@ -283,12 +304,23 @@ if question:
         # Freeze all arguments: Streamlit reruns must not retarget a running job.
         def work(token, callback, service=ResearchChatService(conversations), cid=selected_id,
                  prompt=question, llm=provider, source=retriever, request=uuid.uuid4().hex,
+                 mode=agent_mode, worker_config=config, worker_key=key,
+                 use_memory=memory_enabled, use_audit=claim_audit, use_rerank=rerank_enabled,
+                 resume_id=resume_run_id, retry_unconfirmed=retry_unknown,
                  answer_policy='grounded' if grounding_enabled else 'legacy',
                  retry_policy=EvidenceRetryPolicy(enabled=retry_enabled, preserve_citations=True,
                       balance_novel=True, per_document_search=len(selected_names)>1,
                       version="per-document-cited-evidence-v3" if len(selected_names)>1 else "cited-evidence-novel-balance-v2")):
             try:
+                from src.agent.research_memory import MemoryPolicy
+                from src.agent.multi_runtime import MultiAgentPolicy
+                from src.retrieval.cross_encoder import RerankPolicy
                 return service.ask(cid, prompt, llm, source, request, cancellation=token, on_event=callback,
+                                   memory_policy=MemoryPolicy(enabled=use_memory),
+                                    multi_agent_policy=MultiAgentPolicy(verification_mode="claims-v1" if use_audit else "legacy"),
+                                    rerank_policy=RerankPolicy(enabled=use_rerank),
+                                   resume_run_id=resume_id, retry_unknown=retry_unconfirmed,
+                                   agent_mode=mode, provider_factory=lambda: create_provider(worker_config, worker_key),
                                    retry_policy=retry_policy, answer_policy=answer_policy)
             finally:
                 llm.close()

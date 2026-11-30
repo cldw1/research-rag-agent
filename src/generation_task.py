@@ -19,6 +19,8 @@ class GenerationTask:
         with self.lock:
             if self.status != "running" or self.token.event.is_set():
                 return
+            if event["kind"] == "rewrite_start":
+                self.phase = "正在补全检索提问"
             if event["kind"] == "model_start":
                 self.text, self.phase = "", "正在生成补答" if self.retrying else "模型正在生成"
             elif event["kind"] == "retry_start":
@@ -30,6 +32,11 @@ class GenerationTask:
                 self.phase = "已采用补答" if event["status"] == "accepted" else "保留原回答"
             elif event["kind"] == "text_delta":
                 self.text += event["text"]
+            elif event["kind"] == "agent_stage":
+                names = {'plan': '分配论文任务', 'worker': '论文 Agent 取证', 'synthesize': '汇总证据',
+                         'verify': '核验答案', 'repair': '修订答案', 'rewrite':'恢复改写结果',
+                         'targeted_retrieval':'定向补证'}
+                self.phase = names.get(event['stage'], event['stage']) + ' · ' + event['status']
             elif event["kind"] == "tool_start":
                 self.text, self.phase = "", "正在查询文献证据"
 

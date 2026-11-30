@@ -1,0 +1,27 @@
+{
+  "repository": "https://github.com/DaoshanGui/PaperAgent",
+  "commit": "6fcc1a0738d126d8b1ebabcfa8fd296d5f8dab6b",
+  "files": {
+    "eval/data/M.jsonl": "e44448d27cf42737b8439d92a644abf901777602fc01d92f82371c96a51e4956",
+    "eval/data/E.jsonl": "2b5d8280e1c7f9a7425488c7d868cc57527de8de25433ff792d4dc5754ad4e3a",
+    "eval/data/I.jsonl": "d5d4df9ebb72a056f2cddc795b9cb34ba2d05a6e7cfc1f5840b4bfc07ab71ef0",
+    "eval/data/R.jsonl": "ef21387fa1fe5b632576662856cd7f59355ce55dab64db7a374f7a6f19159f89",
+    "eval/data/B.jsonl": "d91c51fb4e3afc630948b1c797a7ea39fbd457c2591235a4274c8ca5badf9785",
+    "eval/data/long_memory.jsonl": "5312844c9a228580c8d79629eb308d6f552718714410f14d2eb26ba601890d90",
+    "corpus/selection.json": "db02d87daee0b5ddd687a610b079537da8e11e868f07f39df66b02c798d8cab1",
+    "corpus/papers_meta.jsonl": "59f1c2eb17d2b3d5ea454a5ba3273cf470eea27990788ceed414d10859a2110a",
+    "retrieval/chunking.py": "6d34ea8c3454fd703d939de64a7e02a725f1d288bfb2da212b973e6fec62e791",
+    "retrieval/config.py": "2288504166029906cbb812903a1f91cbf6412ddedef847c3a8ef51acfad07e28",
+    "retrieval/corpus.py": "69631b4bc9642c249cce3477f568583a9503aa1205d2dd6eae24490df96f4666",
+    "corpus/pdf_text.py": "ce7f239133cf66683e9eef3a361a7b70d4002117f906d217964d864b9721becb"
+  },
+  "counts": {
+    "M": 120,
+    "I": 100,
+    "R": 100,
+    "B": 55,
+    "E": 70,
+    "long_memory": 96
+  },
+  "annotation_status": "model_assisted_pending_human_semantic_review"
+}

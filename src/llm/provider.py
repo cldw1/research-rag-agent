@@ -9,9 +9,23 @@ from urllib.parse import urlsplit
 
 
 class ModelError(ValueError):
-    def __init__(self, code, message):
+    def __init__(self, code, message, *, http_status=None):
         self.code = code
+        self.http_status = http_status
         super().__init__(message)
+
+
+def api_status_error(exc):
+    """Keep actionable HTTP status without exposing provider bodies or keys."""
+    status = exc.status_code
+    code = 'authentication_failed' if status in (401, 403) else 'rate_limited' if status == 429 else 'provider_error'
+    reason = {400: '请求格式不符合要求', 401: 'API Key 未通过验证',
+              402: '账户余额不足', 403: '无权访问模型服务',
+              404: '接口或模型不存在', 422: '请求参数不符合要求',
+              429: '请求过快或并发超限', 500: '模型服务内部错误',
+              502: '模型服务网关错误', 503: '模型服务繁忙',
+              504: '模型服务网关超时'}.get(status, '模型服务拒绝请求')
+    return ModelError(code, f'HTTP {status}：{reason}', http_status=status)
 
 
 def check_url(url):
@@ -137,6 +151,14 @@ class LLMProvider(Protocol):
 
 class OpenAICompatibleProvider:
     supports_required_tools = True
+    @property
+    def requires_tool_definitions_for_history(self):
+        return self.config.provider == 'deepseek'
+
+    @property
+    def supports_grounded_final_recovery(self):
+        return self.config.provider == 'deepseek'
+
     def __init__(self, config, api_key, *, client=None, resolver=None):
         if not isinstance(api_key, str) or not api_key.strip():
             raise ModelError("missing_key", "请填写当前模型服务的 API Key")
@@ -192,8 +214,7 @@ class OpenAICompatibleProvider:
         except APIConnectionError:
             raise ModelError("model_connection", "无法连接模型服务，请检查地址和网络") from None
         except APIStatusError as exc:
-            code = "authentication_failed" if exc.status_code in (401, 403) else "rate_limited" if exc.status_code == 429 else "provider_error"
-            raise ModelError(code, "模型服务拒绝请求，请检查授权、额度或模型参数") from None
+            raise api_status_error(exc) from None
         except ModelError:
             raise
         except Exception:

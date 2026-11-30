@@ -39,6 +39,9 @@ class PaperSearchTool:
             paper_id=paper_id,
             method=method
         )
+        # Request-local diagnostics for the coordinator; do not repeat ranking
+        # metadata in the worker's model prompt or charge extra input tokens.
+        self.last_ranking = prepared.get('evidence_ranking', [])
 
         # 仅返回 Agent 需要的信息
         return {

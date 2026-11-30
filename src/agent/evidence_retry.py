@@ -16,7 +16,7 @@ def apply_evidence_retry(agent, result, history, policy):
     meta = {"enabled": True, "status": "not_triggered", "reason": "no_explicit_insufficiency",
             "policy_version": policy.version, "model_attempts": 0, "new_sources": [],
             "retrieval_calls": 0, "retrieval_document_ids": [], "new_evidence_counts": {},
-            "retrieval_mode": "per_document" if policy.per_document_search and len(agent.document_ids)>1 else "joint"}
+            "retrieval_mode": "per_document" if policy.per_document_search and 1<len(agent.document_ids)<=5 else "joint"}
     def finish(status, reason):
         meta.update(status=status, reason=reason)
         agent._notify("retry_end", status=status, text=result["answer"])
@@ -40,7 +40,7 @@ def apply_evidence_retry(agent, result, history, policy):
     try:
         if agent.cancellation:
             agent.cancellation.check()
-        decision = prepare_evidence_retry(agent.retriever, result["question"], agent.paper_id,
+        decision = prepare_evidence_retry(agent.retriever, agent.retrieval_question, agent.paper_id,
             result["answer"], sources, policy=replace(policy, max_chars=min(policy.max_chars, agent.search.pipeline.max_chars)),
             on_search=record_search)
         meta.update(retrieval_calls=decision["retrieval_calls"],
@@ -56,7 +56,9 @@ def apply_evidence_retry(agent, result, history, policy):
         # Retain paired tool exchanges. Add evidence only as user reference data,
         # never a system instruction; the draft answer stays out of this request.
         current = deepcopy(result["messages"][:-1])
-        current[0]["reference_context"] = payload["evidence"]
+        rewrite_hint = ("RETRIEVAL QUERY DATA:\n" + agent.retrieval_question + "\n\n"
+                        if agent.retrieval_question != result["question"] else "")
+        current[0]["reference_context"] = rewrite_hint + payload["evidence"]
         keep_definitions = getattr(agent.provider, "requires_tool_definitions_for_history", False)
         tools = TOOLS if keep_definitions and any(m.get("tool_calls") for m in current) else None
         selection = agent.window.select(agent.system, history, current, tools)

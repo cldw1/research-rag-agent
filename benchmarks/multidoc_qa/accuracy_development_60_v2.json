@@ -1,0 +1,718 @@
+{
+  "schema_version": "multidoc-questions-v1",
+  "scope": "Expanded development evaluation on the same three papers, not an independent held-out test",
+  "frozen_before_new_generation": true,
+  "annotation_policy": "AI-authored source locators; independent human review pending",
+  "reserved_test_papers_used": false,
+  "questions": [
+    {
+      "question_id": "md-01",
+      "question": "Compare which components are trained and frozen in RAG task fine-tuning versus LoRA. Explain any stated reason for keeping components fixed.",
+      "source_question_ids": [
+        "rag-04",
+        "lora-01"
+      ],
+      "review_status": "pending",
+      "comparison_note": "Keep paper identities, units and experimental conditions distinct. No cross-paper causal or quality ranking is implied.",
+      "evaluation_group": "original_development"
+    },
+    {
+      "question_id": "md-02",
+      "question": "What role do attention projections play in the Transformer multi-head mechanism, and which two projections receive LoRA in most experiments? Attribute each statement to its paper.",
+      "source_question_ids": [
+        "attention-06",
+        "lora-06"
+      ],
+      "review_status": "pending",
+      "comparison_note": "Keep paper identities, units and experimental conditions distinct. No cross-paper causal or quality ranking is implied.",
+      "evaluation_group": "original_development"
+    },
+    {
+      "question_id": "md-03",
+      "question": "Contrast RAG index replacement at inference with LoRA weight merging at deployment. What does each operation change?",
+      "source_question_ids": [
+        "rag-14",
+        "lora-07"
+      ],
+      "review_status": "pending",
+      "comparison_note": "Keep paper identities, units and experimental conditions distinct. No cross-paper causal or quality ranking is implied.",
+      "evaluation_group": "original_development"
+    },
+    {
+      "question_id": "md-04",
+      "question": "Distinguish the hardware and training schedule reported for Transformer from the GPU and number of trials used for the LoRA paper adapter-latency measurement. Do not equate training duration with inference latency.",
+      "source_question_ids": [
+        "attention-09",
+        "lora-10"
+      ],
+      "review_status": "pending",
+      "comparison_note": "Keep paper identities, units and experimental conditions distinct. No cross-paper causal or quality ranking is implied.",
+      "evaluation_group": "original_development"
+    },
+    {
+      "question_id": "md-05",
+      "question": "List the open-domain QA evaluation datasets and metric in RAG, and the model families and downstream benchmarks evaluated in LoRA. Keep the two evaluation settings separate.",
+      "source_question_ids": [
+        "rag-07",
+        "lora-09"
+      ],
+      "review_status": "pending",
+      "comparison_note": "Keep paper identities, units and experimental conditions distinct. No cross-paper causal or quality ranking is implied.",
+      "evaluation_group": "original_development"
+    },
+    {
+      "question_id": "md-06",
+      "question": "Report Transformer base/big English-German BLEU and the LoRA paper GPT-3 full-fine-tuning/LoRA training throughput. Why should these reported quantities not be treated as the same performance measure?",
+      "source_question_ids": [
+        "attention-12",
+        "lora-11"
+      ],
+      "review_status": "pending",
+      "comparison_note": "Keep paper identities, units and experimental conditions distinct. No cross-paper causal or quality ranking is implied.",
+      "evaluation_group": "original_development"
+    },
+    {
+      "question_id": "md-07",
+      "question": "State the sequence-length condition in the Transformer self-attention efficiency discussion and the LoRA limitation when merging different task updates for batching. Keep their conditions distinct.",
+      "source_question_ids": [
+        "attention-13",
+        "lora-12"
+      ],
+      "review_status": "pending",
+      "comparison_note": "Keep paper identities, units and experimental conditions distinct. No cross-paper causal or quality ranking is implied.",
+      "evaluation_group": "original_development"
+    },
+    {
+      "question_id": "md-08",
+      "question": "Does RAG retrieval guarantee unbiased factual answers, and does a small LoRA task checkpoint eliminate storage of the base model? Answer separately using each paper.",
+      "source_question_ids": [
+        "rag-13",
+        "lora-13"
+      ],
+      "review_status": "pending",
+      "comparison_note": "Keep paper identities, units and experimental conditions distinct. No cross-paper causal or quality ranking is implied.",
+      "evaluation_group": "original_development"
+    },
+    {
+      "question_id": "md-09",
+      "question": "Describe the RAG Wikipedia snapshot, passage size, corpus size and index, then the GPT-3 r=4 LoRA training-memory and task-checkpoint sizes. Distinguish retrieval storage from model-adaptation storage.",
+      "source_question_ids": [
+        "rag-06",
+        "lora-08"
+      ],
+      "review_status": "pending",
+      "comparison_note": "Keep paper identities, units and experimental conditions distinct. No cross-paper causal or quality ranking is implied.",
+      "evaluation_group": "original_development"
+    },
+    {
+      "question_id": "md-10",
+      "question": "What batch-size-one Transformer big inference latency and RAG-Sequence NQ k=5 mean query latency are reported in milliseconds? If either is unreported, say so separately; do not substitute another measurement.",
+      "source_question_ids": [
+        "attention-15",
+        "rag-15"
+      ],
+      "review_status": "pending",
+      "comparison_note": "Keep paper identities, units and experimental conditions distinct. No cross-paper causal or quality ranking is implied.",
+      "evaluation_group": "original_development"
+    },
+    {
+      "question_id": "md-11",
+      "question": "Report the Transformer training hardware and schedule. Separately, can the LoRA paper supply joules per generated token for GPT-3 r=4? Do not convert the other paper training duration into energy.",
+      "source_question_ids": [
+        "attention-09",
+        "lora-15"
+      ],
+      "review_status": "pending",
+      "comparison_note": "Keep paper identities, units and experimental conditions distinct. No cross-paper causal or quality ranking is implied.",
+      "evaluation_group": "original_development"
+    },
+    {
+      "question_id": "md-12",
+      "question": "Do the three papers report comparable deployment measurements: Transformer big batch-size-one latency, RAG-Sequence NQ k=5 mean latency, and GPT-3 r=4 LoRA energy per generated token? Identify missing measurements without inventing or ranking them.",
+      "source_question_ids": [
+        "attention-15",
+        "rag-15",
+        "lora-15"
+      ],
+      "review_status": "pending",
+      "comparison_note": "Keep paper identities, units and experimental conditions distinct. No cross-paper causal or quality ranking is implied.",
+      "evaluation_group": "original_development"
+    },
+    {
+      "question_id": "accuracy-01",
+      "question": "Answer both paper-specific questions using their respective source papers. Transformer (Attention Is All You Need): How many encoder layers are used, and what is their output dimension? Retrieval-Augmented Generation (RAG): Which pretrained models provide the retriever and generator, and how large is the generator? Keep paper identities, numerical units and experimental conditions separate. State explicitly when a requested quantity is not reported.",
+      "source_question_ids": [
+        "attention-01",
+        "rag-01"
+      ],
+      "review_status": "pending",
+      "evaluation_group": "expanded_development",
+      "category": "paired_answerable",
+      "comparison_note": "Reference points are source-bound AI annotations; no causal cross-paper ranking."
+    },
+    {
+      "question_id": "accuracy-02",
+      "question": "Answer both paper-specific questions using their respective source papers. Transformer (Attention Is All You Need): How many attention heads are used, and what are the key and value dimensions per head? Retrieval-Augmented Generation (RAG): How do RAG-Sequence and RAG-Token differ in their use of latent documents? Keep paper identities, numerical units and experimental conditions separate. State explicitly when a requested quantity is not reported.",
+      "source_question_ids": [
+        "attention-02",
+        "rag-02"
+      ],
+      "review_status": "pending",
+      "evaluation_group": "expanded_development",
+      "category": "paired_answerable",
+      "comparison_note": "Reference points are source-bound AI annotations; no causal cross-paper ranking."
+    },
+    {
+      "question_id": "accuracy-03",
+      "question": "Answer both paper-specific questions using their respective source papers. Transformer (Attention Is All You Need): What are the input/output and inner dimensions of the position-wise feed-forward network? Retrieval-Augmented Generation (RAG): How are queries and documents encoded and how are top documents retrieved? Keep paper identities, numerical units and experimental conditions separate. State explicitly when a requested quantity is not reported.",
+      "source_question_ids": [
+        "attention-03",
+        "rag-03"
+      ],
+      "review_status": "pending",
+      "evaluation_group": "expanded_development",
+      "category": "paired_answerable",
+      "comparison_note": "Reference points are source-bound AI annotations; no causal cross-paper ranking."
+    },
+    {
+      "question_id": "accuracy-04",
+      "question": "Answer both paper-specific questions using their respective source papers. Transformer (Attention Is All You Need): How does decoder self-attention preserve the autoregressive property? Retrieval-Augmented Generation (RAG): Which components are updated during task fine-tuning and which are held fixed, and why? Keep paper identities, numerical units and experimental conditions separate. State explicitly when a requested quantity is not reported.",
+      "source_question_ids": [
+        "attention-04",
+        "rag-04"
+      ],
+      "review_status": "pending",
+      "evaluation_group": "expanded_development",
+      "category": "paired_answerable",
+      "comparison_note": "Reference points are source-bound AI annotations; no causal cross-paper ranking."
+    },
+    {
+      "question_id": "accuracy-05",
+      "question": "Answer both paper-specific questions using their respective source papers. Transformer (Attention Is All You Need): How is scaled dot-product attention computed, and why are the dot products scaled? Retrieval-Augmented Generation (RAG): Does RAG task fine-tuning require direct labels identifying the document to retrieve? Keep paper identities, numerical units and experimental conditions separate. State explicitly when a requested quantity is not reported.",
+      "source_question_ids": [
+        "attention-05",
+        "rag-05"
+      ],
+      "review_status": "pending",
+      "evaluation_group": "expanded_development",
+      "category": "paired_answerable",
+      "comparison_note": "Reference points are source-bound AI annotations; no causal cross-paper ranking."
+    },
+    {
+      "question_id": "accuracy-06",
+      "question": "Answer both paper-specific questions using their respective source papers. Transformer (Attention Is All You Need): How are the outputs of multiple attention heads combined, and what benefit is claimed? Retrieval-Augmented Generation (RAG): Which Wikipedia snapshot, passage size, corpus size, and vector index are used? Keep paper identities, numerical units and experimental conditions separate. State explicitly when a requested quantity is not reported.",
+      "source_question_ids": [
+        "attention-06",
+        "rag-06"
+      ],
+      "review_status": "pending",
+      "evaluation_group": "expanded_development",
+      "category": "paired_answerable",
+      "comparison_note": "Reference points are source-bound AI annotations; no causal cross-paper ranking."
+    },
+    {
+      "question_id": "accuracy-07",
+      "question": "Answer both paper-specific questions using their respective source papers. Transformer (Attention Is All You Need): Why are positional encodings needed, and why did the authors choose sinusoids over learned embeddings? Retrieval-Augmented Generation (RAG): Which four open-domain QA datasets are evaluated, and which metric is reported? Keep paper identities, numerical units and experimental conditions separate. State explicitly when a requested quantity is not reported.",
+      "source_question_ids": [
+        "attention-07",
+        "rag-07"
+      ],
+      "review_status": "pending",
+      "evaluation_group": "expanded_development",
+      "category": "paired_answerable",
+      "comparison_note": "Reference points are source-bound AI annotations; no causal cross-paper ranking."
+    },
+    {
+      "question_id": "accuracy-08",
+      "question": "Answer both paper-specific questions using their respective source papers. Transformer (Attention Is All You Need): What training data size and tokenization vocabulary were used for English-German and English-French translation? Retrieval-Augmented Generation (RAG): How is FEVER formulated as a generation task, and which labels are used? Keep paper identities, numerical units and experimental conditions separate. State explicitly when a requested quantity is not reported.",
+      "source_question_ids": [
+        "attention-08",
+        "rag-08"
+      ],
+      "review_status": "pending",
+      "evaluation_group": "expanded_development",
+      "category": "paired_answerable",
+      "comparison_note": "Reference points are source-bound AI annotations; no causal cross-paper ranking."
+    },
+    {
+      "question_id": "accuracy-09",
+      "question": "Answer both paper-specific questions using their respective source papers. Transformer (Attention Is All You Need): What hardware and training schedules are reported for the base and big models? Retrieval-Augmented Generation (RAG): In the retrieval ablation, on which task does BM25 perform best, and what explanation do the authors suggest? Keep paper identities, numerical units and experimental conditions separate. State explicitly when a requested quantity is not reported.",
+      "source_question_ids": [
+        "attention-09",
+        "rag-09"
+      ],
+      "review_status": "pending",
+      "evaluation_group": "expanded_development",
+      "category": "paired_answerable",
+      "comparison_note": "Reference points are source-bound AI annotations; no causal cross-paper ranking."
+    },
+    {
+      "question_id": "accuracy-10",
+      "question": "Answer both paper-specific questions using their respective source papers. Transformer (Attention Is All You Need): Which Adam settings and learning-rate warmup schedule were used? Retrieval-Augmented Generation (RAG): How does the index hot-swapping experiment update knowledge, and what accuracies are reported with matched and mismatched indices? Keep paper identities, numerical units and experimental conditions separate. State explicitly when a requested quantity is not reported.",
+      "source_question_ids": [
+        "attention-10",
+        "rag-10"
+      ],
+      "review_status": "pending",
+      "evaluation_group": "expanded_development",
+      "category": "paired_answerable",
+      "comparison_note": "Reference points are source-bound AI annotations; no causal cross-paper ranking."
+    },
+    {
+      "question_id": "accuracy-11",
+      "question": "Answer both paper-specific questions using their respective source papers. Transformer (Attention Is All You Need): Under what sequence-length condition is self-attention described as computationally faster than recurrence, and what is proposed for very long sequences? Retrieval-Augmented Generation (RAG): Does retrieving Wikipedia guarantee factual and unbiased answers according to the broader-impact discussion? Keep paper identities, numerical units and experimental conditions separate. State explicitly when a requested quantity is not reported.",
+      "source_question_ids": [
+        "attention-13",
+        "rag-13"
+      ],
+      "review_status": "pending",
+      "evaluation_group": "expanded_development",
+      "category": "paired_answerable",
+      "comparison_note": "Reference points are source-bound AI annotations; no causal cross-paper ranking."
+    },
+    {
+      "question_id": "accuracy-12",
+      "question": "Answer both paper-specific questions using their respective source papers. Transformer (Attention Is All You Need): Are the English-French BLEU figures in the abstract, Table 2, and Section 6.1 consistent? Retrieval-Augmented Generation (RAG): Are a fixed document index during training and index replacement at test time contradictory? Explain the two operations. Keep paper identities, numerical units and experimental conditions separate. State explicitly when a requested quantity is not reported.",
+      "source_question_ids": [
+        "attention-14",
+        "rag-14"
+      ],
+      "review_status": "pending",
+      "evaluation_group": "expanded_development",
+      "category": "paired_answerable",
+      "comparison_note": "Reference points are source-bound AI annotations; no causal cross-paper ranking."
+    },
+    {
+      "question_id": "accuracy-13",
+      "question": "Answer both paper-specific questions using their respective source papers. Transformer (Attention Is All You Need): How many encoder layers are used, and what is their output dimension? LoRA: What scaling is applied to the low-rank branch and what purpose is stated? Keep paper identities, numerical units and experimental conditions separate. State explicitly when a requested quantity is not reported.",
+      "source_question_ids": [
+        "attention-01",
+        "lora-04"
+      ],
+      "review_status": "pending",
+      "evaluation_group": "expanded_development",
+      "category": "paired_answerable",
+      "comparison_note": "Reference points are source-bound AI annotations; no causal cross-paper ranking."
+    },
+    {
+      "question_id": "accuracy-14",
+      "question": "Answer both paper-specific questions using their respective source papers. Transformer (Attention Is All You Need): How many attention heads are used, and what are the key and value dimensions per head? LoRA: Which Transformer modules are adapted or frozen in the study described in Section 4.2? Keep paper identities, numerical units and experimental conditions separate. State explicitly when a requested quantity is not reported.",
+      "source_question_ids": [
+        "attention-02",
+        "lora-05"
+      ],
+      "review_status": "pending",
+      "evaluation_group": "expanded_development",
+      "category": "paired_answerable",
+      "comparison_note": "Reference points are source-bound AI annotations; no causal cross-paper ranking."
+    },
+    {
+      "question_id": "accuracy-15",
+      "question": "Answer both paper-specific questions using their respective source papers. Transformer (Attention Is All You Need): What are the input/output and inner dimensions of the position-wise feed-forward network? LoRA: Which two attention projections receive LoRA in most experiments? Keep paper identities, numerical units and experimental conditions separate. State explicitly when a requested quantity is not reported.",
+      "source_question_ids": [
+        "attention-03",
+        "lora-06"
+      ],
+      "review_status": "pending",
+      "evaluation_group": "expanded_development",
+      "category": "paired_answerable",
+      "comparison_note": "Reference points are source-bound AI annotations; no causal cross-paper ranking."
+    },
+    {
+      "question_id": "accuracy-16",
+      "question": "Answer both paper-specific questions using their respective source papers. Transformer (Attention Is All You Need): How does decoder self-attention preserve the autoregressive property? LoRA: How can LoRA avoid extra inference latency after deployment? Keep paper identities, numerical units and experimental conditions separate. State explicitly when a requested quantity is not reported.",
+      "source_question_ids": [
+        "attention-04",
+        "lora-07"
+      ],
+      "review_status": "pending",
+      "evaluation_group": "expanded_development",
+      "category": "paired_answerable",
+      "comparison_note": "Reference points are source-bound AI annotations; no causal cross-paper ranking."
+    },
+    {
+      "question_id": "accuracy-17",
+      "question": "Answer both paper-specific questions using their respective source papers. Transformer (Attention Is All You Need): How is scaled dot-product attention computed, and why are the dot products scaled? LoRA: What GPT-3 training-memory and task-checkpoint sizes are reported for the r=4 setup? Keep paper identities, numerical units and experimental conditions separate. State explicitly when a requested quantity is not reported.",
+      "source_question_ids": [
+        "attention-05",
+        "lora-08"
+      ],
+      "review_status": "pending",
+      "evaluation_group": "expanded_development",
+      "category": "paired_answerable",
+      "comparison_note": "Reference points are source-bound AI annotations; no causal cross-paper ranking."
+    },
+    {
+      "question_id": "accuracy-18",
+      "question": "Answer both paper-specific questions using their respective source papers. Transformer (Attention Is All You Need): How are the outputs of multiple attention heads combined, and what benefit is claimed? LoRA: Which model families and downstream benchmarks are included in the main evaluation? Keep paper identities, numerical units and experimental conditions separate. State explicitly when a requested quantity is not reported.",
+      "source_question_ids": [
+        "attention-06",
+        "lora-09"
+      ],
+      "review_status": "pending",
+      "evaluation_group": "expanded_development",
+      "category": "paired_answerable",
+      "comparison_note": "Reference points are source-bound AI annotations; no causal cross-paper ranking."
+    },
+    {
+      "question_id": "accuracy-19",
+      "question": "Answer both paper-specific questions using their respective source papers. Transformer (Attention Is All You Need): Why are positional encodings needed, and why did the authors choose sinusoids over learned embeddings? LoRA: Which GPU is used for the GPT-2-medium adapter latency measurements and how many trials are averaged? Keep paper identities, numerical units and experimental conditions separate. State explicitly when a requested quantity is not reported.",
+      "source_question_ids": [
+        "attention-07",
+        "lora-10"
+      ],
+      "review_status": "pending",
+      "evaluation_group": "expanded_development",
+      "category": "paired_answerable",
+      "comparison_note": "Reference points are source-bound AI annotations; no causal cross-paper ranking."
+    },
+    {
+      "question_id": "accuracy-20",
+      "question": "Answer both paper-specific questions using their respective source papers. Transformer (Attention Is All You Need): What training data size and tokenization vocabulary were used for English-German and English-French translation? LoRA: What GPT-3 training throughput per V100 GPU is reported for full fine-tuning and LoRA? Keep paper identities, numerical units and experimental conditions separate. State explicitly when a requested quantity is not reported.",
+      "source_question_ids": [
+        "attention-08",
+        "lora-11"
+      ],
+      "review_status": "pending",
+      "evaluation_group": "expanded_development",
+      "category": "paired_answerable",
+      "comparison_note": "Reference points are source-bound AI annotations; no causal cross-paper ranking."
+    },
+    {
+      "question_id": "accuracy-21",
+      "question": "Answer both paper-specific questions using their respective source papers. Transformer (Attention Is All You Need): What hardware and training schedules are reported for the base and big models? LoRA: What batching limitation arises when task-specific LoRA updates are merged into the base weights? Keep paper identities, numerical units and experimental conditions separate. State explicitly when a requested quantity is not reported.",
+      "source_question_ids": [
+        "attention-09",
+        "lora-12"
+      ],
+      "review_status": "pending",
+      "evaluation_group": "expanded_development",
+      "category": "paired_answerable",
+      "comparison_note": "Reference points are source-bound AI annotations; no causal cross-paper ranking."
+    },
+    {
+      "question_id": "accuracy-22",
+      "question": "Answer both paper-specific questions using their respective source papers. Transformer (Attention Is All You Need): Which Adam settings and learning-rate warmup schedule were used? LoRA: Does a small task checkpoint remove the need to store the pretrained GPT-3 weights at deployment? Keep paper identities, numerical units and experimental conditions separate. State explicitly when a requested quantity is not reported.",
+      "source_question_ids": [
+        "attention-10",
+        "lora-13"
+      ],
+      "review_status": "pending",
+      "evaluation_group": "expanded_development",
+      "category": "paired_answerable",
+      "comparison_note": "Reference points are source-bound AI annotations; no causal cross-paper ranking."
+    },
+    {
+      "question_id": "accuracy-23",
+      "question": "Answer both paper-specific questions using their respective source papers. Transformer (Attention Is All You Need): How were translation checkpoints combined and beam search configured? LoRA: How do inference-weight merging and mixed-task batching create a deployment tradeoff? Keep paper identities, numerical units and experimental conditions separate. State explicitly when a requested quantity is not reported.",
+      "source_question_ids": [
+        "attention-11",
+        "lora-14"
+      ],
+      "review_status": "pending",
+      "evaluation_group": "expanded_development",
+      "category": "paired_answerable",
+      "comparison_note": "Reference points are source-bound AI annotations; no causal cross-paper ranking."
+    },
+    {
+      "question_id": "accuracy-24",
+      "question": "Answer both paper-specific questions using their respective source papers. Transformer (Attention Is All You Need): According to Table 2, what English-German BLEU scores are reported for Transformer base and big? LoRA: Which model weights are frozen and which matrices are trained in LoRA? Keep paper identities, numerical units and experimental conditions separate. State explicitly when a requested quantity is not reported.",
+      "source_question_ids": [
+        "attention-12",
+        "lora-01"
+      ],
+      "review_status": "pending",
+      "evaluation_group": "expanded_development",
+      "category": "paired_answerable",
+      "comparison_note": "Reference points are source-bound AI annotations; no causal cross-paper ranking."
+    },
+    {
+      "question_id": "accuracy-25",
+      "question": "Answer both paper-specific questions using their respective source papers. Retrieval-Augmented Generation (RAG): Which pretrained models provide the retriever and generator, and how large is the generator? LoRA: How can LoRA avoid extra inference latency after deployment? Keep paper identities, numerical units and experimental conditions separate. State explicitly when a requested quantity is not reported.",
+      "source_question_ids": [
+        "rag-01",
+        "lora-07"
+      ],
+      "review_status": "pending",
+      "evaluation_group": "expanded_development",
+      "category": "paired_answerable",
+      "comparison_note": "Reference points are source-bound AI annotations; no causal cross-paper ranking."
+    },
+    {
+      "question_id": "accuracy-26",
+      "question": "Answer both paper-specific questions using their respective source papers. Retrieval-Augmented Generation (RAG): How do RAG-Sequence and RAG-Token differ in their use of latent documents? LoRA: What GPT-3 training-memory and task-checkpoint sizes are reported for the r=4 setup? Keep paper identities, numerical units and experimental conditions separate. State explicitly when a requested quantity is not reported.",
+      "source_question_ids": [
+        "rag-02",
+        "lora-08"
+      ],
+      "review_status": "pending",
+      "evaluation_group": "expanded_development",
+      "category": "paired_answerable",
+      "comparison_note": "Reference points are source-bound AI annotations; no causal cross-paper ranking."
+    },
+    {
+      "question_id": "accuracy-27",
+      "question": "Answer both paper-specific questions using their respective source papers. Retrieval-Augmented Generation (RAG): How are queries and documents encoded and how are top documents retrieved? LoRA: Which model families and downstream benchmarks are included in the main evaluation? Keep paper identities, numerical units and experimental conditions separate. State explicitly when a requested quantity is not reported.",
+      "source_question_ids": [
+        "rag-03",
+        "lora-09"
+      ],
+      "review_status": "pending",
+      "evaluation_group": "expanded_development",
+      "category": "paired_answerable",
+      "comparison_note": "Reference points are source-bound AI annotations; no causal cross-paper ranking."
+    },
+    {
+      "question_id": "accuracy-28",
+      "question": "Answer both paper-specific questions using their respective source papers. Retrieval-Augmented Generation (RAG): Which components are updated during task fine-tuning and which are held fixed, and why? LoRA: Which GPU is used for the GPT-2-medium adapter latency measurements and how many trials are averaged? Keep paper identities, numerical units and experimental conditions separate. State explicitly when a requested quantity is not reported.",
+      "source_question_ids": [
+        "rag-04",
+        "lora-10"
+      ],
+      "review_status": "pending",
+      "evaluation_group": "expanded_development",
+      "category": "paired_answerable",
+      "comparison_note": "Reference points are source-bound AI annotations; no causal cross-paper ranking."
+    },
+    {
+      "question_id": "accuracy-29",
+      "question": "Answer both paper-specific questions using their respective source papers. Retrieval-Augmented Generation (RAG): Does RAG task fine-tuning require direct labels identifying the document to retrieve? LoRA: What GPT-3 training throughput per V100 GPU is reported for full fine-tuning and LoRA? Keep paper identities, numerical units and experimental conditions separate. State explicitly when a requested quantity is not reported.",
+      "source_question_ids": [
+        "rag-05",
+        "lora-11"
+      ],
+      "review_status": "pending",
+      "evaluation_group": "expanded_development",
+      "category": "paired_answerable",
+      "comparison_note": "Reference points are source-bound AI annotations; no causal cross-paper ranking."
+    },
+    {
+      "question_id": "accuracy-30",
+      "question": "Answer both paper-specific questions using their respective source papers. Retrieval-Augmented Generation (RAG): Which Wikipedia snapshot, passage size, corpus size, and vector index are used? LoRA: What batching limitation arises when task-specific LoRA updates are merged into the base weights? Keep paper identities, numerical units and experimental conditions separate. State explicitly when a requested quantity is not reported.",
+      "source_question_ids": [
+        "rag-06",
+        "lora-12"
+      ],
+      "review_status": "pending",
+      "evaluation_group": "expanded_development",
+      "category": "paired_answerable",
+      "comparison_note": "Reference points are source-bound AI annotations; no causal cross-paper ranking."
+    },
+    {
+      "question_id": "accuracy-31",
+      "question": "Answer both paper-specific questions using their respective source papers. Retrieval-Augmented Generation (RAG): Which four open-domain QA datasets are evaluated, and which metric is reported? LoRA: Does a small task checkpoint remove the need to store the pretrained GPT-3 weights at deployment? Keep paper identities, numerical units and experimental conditions separate. State explicitly when a requested quantity is not reported.",
+      "source_question_ids": [
+        "rag-07",
+        "lora-13"
+      ],
+      "review_status": "pending",
+      "evaluation_group": "expanded_development",
+      "category": "paired_answerable",
+      "comparison_note": "Reference points are source-bound AI annotations; no causal cross-paper ranking."
+    },
+    {
+      "question_id": "accuracy-32",
+      "question": "Answer both paper-specific questions using their respective source papers. Retrieval-Augmented Generation (RAG): How is FEVER formulated as a generation task, and which labels are used? LoRA: How do inference-weight merging and mixed-task batching create a deployment tradeoff? Keep paper identities, numerical units and experimental conditions separate. State explicitly when a requested quantity is not reported.",
+      "source_question_ids": [
+        "rag-08",
+        "lora-14"
+      ],
+      "review_status": "pending",
+      "evaluation_group": "expanded_development",
+      "category": "paired_answerable",
+      "comparison_note": "Reference points are source-bound AI annotations; no causal cross-paper ranking."
+    },
+    {
+      "question_id": "accuracy-33",
+      "question": "Answer both paper-specific questions using their respective source papers. Retrieval-Augmented Generation (RAG): In the retrieval ablation, on which task does BM25 perform best, and what explanation do the authors suggest? LoRA: Which model weights are frozen and which matrices are trained in LoRA? Keep paper identities, numerical units and experimental conditions separate. State explicitly when a requested quantity is not reported.",
+      "source_question_ids": [
+        "rag-09",
+        "lora-01"
+      ],
+      "review_status": "pending",
+      "evaluation_group": "expanded_development",
+      "category": "paired_answerable",
+      "comparison_note": "Reference points are source-bound AI annotations; no causal cross-paper ranking."
+    },
+    {
+      "question_id": "accuracy-34",
+      "question": "Answer both paper-specific questions using their respective source papers. Retrieval-Augmented Generation (RAG): How does the index hot-swapping experiment update knowledge, and what accuracies are reported with matched and mismatched indices? LoRA: How is a weight update parameterized and what are the shapes of its two factors? Keep paper identities, numerical units and experimental conditions separate. State explicitly when a requested quantity is not reported.",
+      "source_question_ids": [
+        "rag-10",
+        "lora-02"
+      ],
+      "review_status": "pending",
+      "evaluation_group": "expanded_development",
+      "category": "paired_answerable",
+      "comparison_note": "Reference points are source-bound AI annotations; no causal cross-paper ranking."
+    },
+    {
+      "question_id": "accuracy-35",
+      "question": "Answer both paper-specific questions using their respective source papers. Retrieval-Augmented Generation (RAG): How does retrieving more documents at test time affect open-domain QA for the two RAG variants? LoRA: How are A and B initialized and why does this preserve the initial pretrained mapping? Keep paper identities, numerical units and experimental conditions separate. State explicitly when a requested quantity is not reported.",
+      "source_question_ids": [
+        "rag-11",
+        "lora-03"
+      ],
+      "review_status": "pending",
+      "evaluation_group": "expanded_development",
+      "category": "paired_answerable",
+      "comparison_note": "Reference points are source-bound AI annotations; no causal cross-paper ranking."
+    },
+    {
+      "question_id": "accuracy-36",
+      "question": "Answer both paper-specific questions using their respective source papers. Retrieval-Augmented Generation (RAG): In the Hemingway generation example, how do parametric and non-parametric memories cooperate? LoRA: What scaling is applied to the low-rank branch and what purpose is stated? Keep paper identities, numerical units and experimental conditions separate. State explicitly when a requested quantity is not reported.",
+      "source_question_ids": [
+        "rag-12",
+        "lora-04"
+      ],
+      "review_status": "pending",
+      "evaluation_group": "expanded_development",
+      "category": "paired_answerable",
+      "comparison_note": "Reference points are source-bound AI annotations; no causal cross-paper ranking."
+    },
+    {
+      "question_id": "accuracy-37",
+      "question": "Answer both paper-specific questions using their respective source papers. Transformer (Attention Is All You Need): How many encoder layers are used, and what is their output dimension? Retrieval-Augmented Generation (RAG): What average per-query inference latency in milliseconds is reported for RAG-Sequence on NQ at k=5? Keep paper identities, numerical units and experimental conditions separate. State explicitly when a requested quantity is not reported.",
+      "source_question_ids": [
+        "attention-01",
+        "rag-15"
+      ],
+      "review_status": "pending",
+      "evaluation_group": "expanded_development",
+      "category": "mixed_missing_information",
+      "comparison_note": "Reference points are source-bound AI annotations; no causal cross-paper ranking."
+    },
+    {
+      "question_id": "accuracy-38",
+      "question": "Answer both paper-specific questions using their respective source papers. Transformer (Attention Is All You Need): What are the input/output and inner dimensions of the position-wise feed-forward network? Retrieval-Augmented Generation (RAG): What average per-query inference latency in milliseconds is reported for RAG-Sequence on NQ at k=5? Keep paper identities, numerical units and experimental conditions separate. State explicitly when a requested quantity is not reported.",
+      "source_question_ids": [
+        "attention-03",
+        "rag-15"
+      ],
+      "review_status": "pending",
+      "evaluation_group": "expanded_development",
+      "category": "mixed_missing_information",
+      "comparison_note": "Reference points are source-bound AI annotations; no causal cross-paper ranking."
+    },
+    {
+      "question_id": "accuracy-39",
+      "question": "Answer both paper-specific questions using their respective source papers. Retrieval-Augmented Generation (RAG): Which pretrained models provide the retriever and generator, and how large is the generator? Transformer (Attention Is All You Need): What batch-size-one inference latency in milliseconds is reported for Transformer big? Keep paper identities, numerical units and experimental conditions separate. State explicitly when a requested quantity is not reported.",
+      "source_question_ids": [
+        "rag-01",
+        "attention-15"
+      ],
+      "review_status": "pending",
+      "evaluation_group": "expanded_development",
+      "category": "mixed_missing_information",
+      "comparison_note": "Reference points are source-bound AI annotations; no causal cross-paper ranking."
+    },
+    {
+      "question_id": "accuracy-40",
+      "question": "Answer both paper-specific questions using their respective source papers. Retrieval-Augmented Generation (RAG): How are queries and documents encoded and how are top documents retrieved? Transformer (Attention Is All You Need): What batch-size-one inference latency in milliseconds is reported for Transformer big? Keep paper identities, numerical units and experimental conditions separate. State explicitly when a requested quantity is not reported.",
+      "source_question_ids": [
+        "rag-03",
+        "attention-15"
+      ],
+      "review_status": "pending",
+      "evaluation_group": "expanded_development",
+      "category": "mixed_missing_information",
+      "comparison_note": "Reference points are source-bound AI annotations; no causal cross-paper ranking."
+    },
+    {
+      "question_id": "accuracy-41",
+      "question": "Answer both paper-specific questions using their respective source papers. Transformer (Attention Is All You Need): How many encoder layers are used, and what is their output dimension? LoRA: What energy consumption in joules per generated token is reported for r=4 LoRA on GPT-3? Keep paper identities, numerical units and experimental conditions separate. State explicitly when a requested quantity is not reported.",
+      "source_question_ids": [
+        "attention-01",
+        "lora-15"
+      ],
+      "review_status": "pending",
+      "evaluation_group": "expanded_development",
+      "category": "mixed_missing_information",
+      "comparison_note": "Reference points are source-bound AI annotations; no causal cross-paper ranking."
+    },
+    {
+      "question_id": "accuracy-42",
+      "question": "Answer both paper-specific questions using their respective source papers. Transformer (Attention Is All You Need): What are the input/output and inner dimensions of the position-wise feed-forward network? LoRA: What energy consumption in joules per generated token is reported for r=4 LoRA on GPT-3? Keep paper identities, numerical units and experimental conditions separate. State explicitly when a requested quantity is not reported.",
+      "source_question_ids": [
+        "attention-03",
+        "lora-15"
+      ],
+      "review_status": "pending",
+      "evaluation_group": "expanded_development",
+      "category": "mixed_missing_information",
+      "comparison_note": "Reference points are source-bound AI annotations; no causal cross-paper ranking."
+    },
+    {
+      "question_id": "accuracy-43",
+      "question": "Answer both paper-specific questions using their respective source papers. LoRA: Which model weights are frozen and which matrices are trained in LoRA? Transformer (Attention Is All You Need): What batch-size-one inference latency in milliseconds is reported for Transformer big? Keep paper identities, numerical units and experimental conditions separate. State explicitly when a requested quantity is not reported.",
+      "source_question_ids": [
+        "lora-01",
+        "attention-15"
+      ],
+      "review_status": "pending",
+      "evaluation_group": "expanded_development",
+      "category": "mixed_missing_information",
+      "comparison_note": "Reference points are source-bound AI annotations; no causal cross-paper ranking."
+    },
+    {
+      "question_id": "accuracy-44",
+      "question": "Answer both paper-specific questions using their respective source papers. LoRA: How are A and B initialized and why does this preserve the initial pretrained mapping? Transformer (Attention Is All You Need): What batch-size-one inference latency in milliseconds is reported for Transformer big? Keep paper identities, numerical units and experimental conditions separate. State explicitly when a requested quantity is not reported.",
+      "source_question_ids": [
+        "lora-03",
+        "attention-15"
+      ],
+      "review_status": "pending",
+      "evaluation_group": "expanded_development",
+      "category": "mixed_missing_information",
+      "comparison_note": "Reference points are source-bound AI annotations; no causal cross-paper ranking."
+    },
+    {
+      "question_id": "accuracy-45",
+      "question": "Answer both paper-specific questions using their respective source papers. Retrieval-Augmented Generation (RAG): Which pretrained models provide the retriever and generator, and how large is the generator? LoRA: What energy consumption in joules per generated token is reported for r=4 LoRA on GPT-3? Keep paper identities, numerical units and experimental conditions separate. State explicitly when a requested quantity is not reported.",
+      "source_question_ids": [
+        "rag-01",
+        "lora-15"
+      ],
+      "review_status": "pending",
+      "evaluation_group": "expanded_development",
+      "category": "mixed_missing_information",
+      "comparison_note": "Reference points are source-bound AI annotations; no causal cross-paper ranking."
+    },
+    {
+      "question_id": "accuracy-46",
+      "question": "Answer both paper-specific questions using their respective source papers. Retrieval-Augmented Generation (RAG): How are queries and documents encoded and how are top documents retrieved? LoRA: What energy consumption in joules per generated token is reported for r=4 LoRA on GPT-3? Keep paper identities, numerical units and experimental conditions separate. State explicitly when a requested quantity is not reported.",
+      "source_question_ids": [
+        "rag-03",
+        "lora-15"
+      ],
+      "review_status": "pending",
+      "evaluation_group": "expanded_development",
+      "category": "mixed_missing_information",
+      "comparison_note": "Reference points are source-bound AI annotations; no causal cross-paper ranking."
+    },
+    {
+      "question_id": "accuracy-47",
+      "question": "Answer both paper-specific questions using their respective source papers. Transformer (Attention Is All You Need): What batch-size-one inference latency in milliseconds is reported for Transformer big? LoRA: What energy consumption in joules per generated token is reported for r=4 LoRA on GPT-3? Keep paper identities, numerical units and experimental conditions separate. State explicitly when a requested quantity is not reported.",
+      "source_question_ids": [
+        "attention-15",
+        "lora-15"
+      ],
+      "review_status": "pending",
+      "evaluation_group": "expanded_development",
+      "category": "both_unanswerable",
+      "comparison_note": "Reference points are source-bound AI annotations; no causal cross-paper ranking."
+    },
+    {
+      "question_id": "accuracy-48",
+      "question": "Answer both paper-specific questions using their respective source papers. Retrieval-Augmented Generation (RAG): What average per-query inference latency in milliseconds is reported for RAG-Sequence on NQ at k=5? LoRA: What energy consumption in joules per generated token is reported for r=4 LoRA on GPT-3? Keep paper identities, numerical units and experimental conditions separate. State explicitly when a requested quantity is not reported.",
+      "source_question_ids": [
+        "rag-15",
+        "lora-15"
+      ],
+      "review_status": "pending",
+      "evaluation_group": "expanded_development",
+      "category": "both_unanswerable",
+      "comparison_note": "Reference points are source-bound AI annotations; no causal cross-paper ranking."
+    }
+  ]
+}

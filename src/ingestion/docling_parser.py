@@ -128,7 +128,7 @@ def parse_pdf(content, options, progress=None):
     with pdf:
         if pdf.needs_pass:
             raise DocumentParseError("encrypted_pdf", "暂不支持需要密码的 PDF")
-        if len(pdf) > options.max_pages:
+        if options.max_pages and len(pdf) > options.max_pages:
             raise DocumentParseError("too_many_pages", "PDF 页数超过配置上限")
         blocks, issues, converters, path = [], [], {}, ()
         info, started = pdf.metadata or {}, time.monotonic()
