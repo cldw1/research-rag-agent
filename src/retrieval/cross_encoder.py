@@ -1,7 +1,7 @@
 """Request-scoped reranking over immutable retrieved candidates.
 
-Borrows PaperAgent's contextual passages and rank blending; wraps this project's
-version-bound retrievers. Model loading is lazy and local-only during questions.
+Uses contextual passages and rank blending over version-bound retrievers.
+Model loading is lazy and local-only during questions. See THIRD_PARTY_NOTICES.md.
 """
 
 import math

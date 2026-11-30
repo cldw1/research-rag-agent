@@ -1,4 +1,4 @@
-"""Acquire pinned PaperAgent test data and exact publisher PDFs; no model calls."""
+"""Acquire pinned public test data and exact publisher PDFs; no model calls."""
 
 import argparse
 import hashlib
@@ -24,7 +24,8 @@ def prepare(root, workers=3, *, download=True):
         if not path.exists():
             if not download:
                 raise ValueError('Missing reference file: '+name)
-            url = 'https://raw.githubusercontent.com/DaoshanGui/PaperAgent/'+manifest['commit']+'/'+name
+            repository = manifest['repository'].removeprefix('https://github.com/')
+            url = 'https://raw.githubusercontent.com/'+repository+'/'+manifest['commit']+'/'+name
             response = httpx.get(url, timeout=45, follow_redirects=False)
             response.raise_for_status()
             # GitHub original files and connector exports may differ only in terminal newline.

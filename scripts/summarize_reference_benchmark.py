@@ -163,7 +163,7 @@ def build_report():
     if semantic_review:suites['rewrite']['semantic_review']=semantic_review
     complete=all(s.get('status')=='completed' for s in suites.values()) and semantic_review.get('status')=='completed'
     return {'status':'completed' if complete else 'partial','experiments':suites,'accuracy_table':table,
-        'data_provenance':'Pinned PaperAgent model-assisted public datasets; human semantic review pending',
+        'data_provenance':'Pinned model-assisted public datasets (benchmarks/reference_protocol/upstream_manifest.json); human semantic review pending',
         'independence':'E70 is an M120 subset. I/R/B are related derived subsets, not independent generalization tests.',
         'comparison_scope':'Local project adaptations; upstream scores are not imported.',
         'human_review_pending':True,'evidence_review':evidence_review}
@@ -171,8 +171,8 @@ def build_report():
 
 def markdown(report):
     lines=['# Research RAG Agent 参考题集测评','',
-        '参考版本：PaperAgent `6fcc1a0738d126d8b1ebabcfa8fd296d5f8dab6b`。',
-        '题集来自真实论文的模型辅助标注，人工语义复核尚未完成。此处是本项目适配结果，不是参考项目成绩的复现声明。','',
+        '题集来源与固定版本：`benchmarks/reference_protocol/upstream_manifest.json`。',
+        '题集来自真实论文的模型辅助标注，人工语义复核尚未完成。此处仅统计本项目实际运行得到的结果。','',
         '| 实验 | 分组 | 应测 | 已生成 | 执行失败 | 已计分 | 正确且有据 | 全量正确率 |',
         '| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |']
     for row in report['accuracy_table']:
@@ -224,7 +224,7 @@ def markdown(report):
             '| --- | ---: | ---: | ---: | ---: |']
         for arm,v in memory.items():
             lines.append(f"| {arm} | {v['probes']} | {v['stored_gold_recall']:.2%} | {v['projected_reference_recall']:.2%} | {v['fresh_gold_retrieval_count']} |")
-        lines+=['','若本轮重新检索到了目标原文，答对不能独立证明长期记忆有效。off/rules/wide 是本项目的来源投影策略，未实现参考项目的语义摘要器。']
+        lines+=['','若本轮重新检索到了目标原文，答对不能独立证明长期记忆有效。off/rules/wide 是规则化来源投影策略，不包含模型语义摘要器。']
     lines+=['','## 解释边界','',
         '- M 使用自主生成历史，单独 E70 使用数据给定历史，两种分数分开。E70 与 M 不独立。',
         '- baseline 关闭改写和结构化记忆，current 开启二者，是组合消融；不能把提升全部归因于某一个模块。',

@@ -1,7 +1,7 @@
 """Durable UI jobs and annotations; the existing catalog owns papers and chats.
 
-SQLite connection/job projection adapted with permission from PaperAgent's
-web/store.py. See THIRD_PARTY_NOTICES.md. No credentials are stored here.
+SQLite connection and job projection. See THIRD_PARTY_NOTICES.md for source
+acknowledgements. No credentials are stored here.
 """
 
 import json

@@ -1,4 +1,4 @@
-"""Pinned PaperAgent datasets, local-agent adapters and independent scoring.
+"""Pinned public datasets, local-agent adapters and independent scoring.
 
 M/E are related, not independent tests. Gold labels never enter the task model.
 Live retrieval and frozen-evidence controls are deliberately separate experiments.
@@ -629,5 +629,5 @@ def summarize(records, judgments, gold_by_id, e_ids, expected):
             'limitations':['Reference sets are synthetic/model-assisted, human semantic review pending.',
                 'E70 is a subset of M120; no independent sample claim.',
                 'Cost/memory/reflect use gold-included frozen evidence and preselected paper scope; main uses live full-corpus retrieval.',
-                'Local BGE-small and local agent baselines differ from upstream PaperAgent; no imported upstream scores.',
+                'Local BGE-small and agent baselines are evaluated independently; no imported external scores.',
                 'Memory off/rules/wide are local provenance policies; semantic compression is not implemented.']}

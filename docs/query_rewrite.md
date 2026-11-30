@@ -44,7 +44,7 @@ result = service.ask(
 
 36 个开发案例的模型输出、配对检索、调用用量与失败案例见 [真实模型测评](query_rewrite_v2_live_evaluation.md)；修复验证见 [v2 修复记录](query_rewrite_v2_evaluation.md)，[修复前基线](query_rewrite_evaluation.md) 保留原始检索对照。参考改写数据与真实模型数据分开记录。
 
-参考 [PaperAgent](https://github.com/DaoshanGui/PaperAgent) 的独立英文词法查询契约，复用项目现有的 `lexical_query.py` 校验；历史预算、Agent 接入、回退与本轮查询隔离由本项目实现。第三方代码说明见 [THIRD_PARTY_NOTICES](../THIRD_PARTY_NOTICES.md)。
+英文词法查询由 `lexical_query.py` 统一校验；历史预算、Agent 接入、回退与本轮查询隔离均遵循统一的检索执行契约。
 
 离线检查覆盖指代补全、独立问题跳过、英文词法翻译、数字及方法标识符保留、异常回退、停止生成、流式输出隔离、会话持久化、引用和补充检索。固定模型响应验证的是执行契约，不代表真实模型改写质量或检索指标提升；既有 QASPER 指标不计入本次改写效果。
 

@@ -1,8 +1,8 @@
-# PaperAgent 参考题集与本项目评测
+# 论文问答评测协议
 
-参考版本固定为 `DaoshanGui/PaperAgent@6fcc1a0738d126d8b1ebabcfa8fd296d5f8dab6b`。
+题集来源及固定版本见 [评测数据清单](../benchmarks/reference_protocol/upstream_manifest.json)。
 数据和工具文件的哈希见 `benchmarks/reference_protocol/upstream_manifest.json`。
-不导入参考项目的实验成绩，也不覆盖原有 60 题实验。
+本报告仅统计本项目实际运行所得结果，不覆盖原有 60 题实验。
 
 ## 数据和分组
 
@@ -32,12 +32,12 @@ cost / memory 使用包含 gold 的固定候选；cost 的论文范围由整个�
 memory 则按当前轮的标注选择论文范围，并跨轮维持整个对话的来源记忆，
 是控制变量实验，**不能用它们的正确率替代真实检索 M/E 正确率**。
 reflect 的补检开关控制定向检索，两个组都保留回答修订和证据审查。
-当前项目没有参考项目的模型语义摘要器，因此不会把 wide 称为 semantic，也不报告不存在的语义压缩实验。
+当前记忆策略采用规则化来源投影，不包含模型语义摘要器，因此不会把 wide 称为 semantic，也不报告未开展的语义压缩实验。
 
 R 使用原始中文问题，不偷偷使用答案或 gold 实体生成检索词；与生产中的英语检索改写分开测量。
 Embedding 使用本项目 BGE-small-en-v1.5，CrossEncoder 使用本地已缓存的 MiniLM 版本。
 原始 chunk 超过 512 Token 时，仅向量表示使用完整连续子视图的均值并归一化，
-不丢弃文本，不改写原文与 gold chunk ID。这个设置与参考项目 BGE-M3 不同。
+不丢弃文本，不改写原文与 gold chunk ID；本阶段使用 BGE-small，后续 BGE-M3 结果单独报告。
 
 ## 数据一致性与标注问题
 

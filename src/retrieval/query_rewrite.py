@@ -1,7 +1,7 @@
 """Bounded conversational query rewriting, separate from answer generation.
 
 The rewrite is retrieval data. It cannot choose documents, tools or permissions.
-English lexical queries follow the PaperAgent contract in lexical_query.py.
+English lexical queries follow the validation contract in lexical_query.py.
 """
 
 import json

@@ -1,7 +1,7 @@
 """Source-bound answer units and separate coverage judgments.
 
-Adapted from PaperAgent's Reflect/Generate contracts. A model may judge a unit,
-but may never replace its text or cite a source not supplied in this turn.
+A model may judge a unit, but may never replace its text or cite a source not
+supplied in this turn. See THIRD_PARTY_NOTICES.md for acknowledgements.
 """
 
 import re

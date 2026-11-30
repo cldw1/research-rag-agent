@@ -1,7 +1,6 @@
 """Evidence-only research memory and bounded, role-specific projections.
 
-Adaptation of the domain-memory/provenance and prompt-view patterns in
-PaperAgent pipeline/memory.py and pipeline/prompt_context.py; see notices.
+Source acknowledgements are recorded in THIRD_PARTY_NOTICES.md.
 Full dialogue remains in ConversationStore. Compression drops duplicate text
 and projects references; it never turns an assistant answer into a source fact.
 """

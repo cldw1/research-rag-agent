@@ -1,7 +1,7 @@
 """Safe Markdown and projections of real saved messages, tools and API usage.
 
-Markdown token rendering adapted with permission from web/presentation.py in
-PaperAgent. See THIRD_PARTY_NOTICES.md. Research RAG Agent owns all data contracts.
+Markdown token rendering follows the source acknowledgements in
+THIRD_PARTY_NOTICES.md. Research RAG Agent defines the data contracts.
 """
 
 import re

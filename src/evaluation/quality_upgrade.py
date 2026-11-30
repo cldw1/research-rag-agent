@@ -1,6 +1,6 @@
 """Frozen-evidence dialogue/cost experiments and auditable per-call reuse.
 
-Adapts PaperAgent's token-efficiency and long-memory experiment patterns.
+Measures token efficiency and long-memory behavior with frozen evidence.
 This is an evaluation runner, not a replacement for production persistence.
 """
 

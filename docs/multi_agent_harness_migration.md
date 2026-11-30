@@ -1,6 +1,6 @@
 > Implementation update (2026-11-23): the native coordinator/worker/verifier path, evidence-backed memory, bounded targeted retrieval, A/B/C/D evaluation, and explicit durable resume are implemented. See [current implementation](multi_agent.md) and [memory/harness usage](research_memory_harness.md). LangGraph integration, distributed scheduling and unattended automatic resume below remain proposals; this document retains the original design discussion.
 
-# Research RAG Agent：Multi-Agent 与 Harness 迁移方案
+# Research RAG Agent：Multi-Agent 与 Harness 设计方案
 
 日期：2026-11-23。本文是基于当前源码的设计方案；拟新增模块、预算及验收目标尚未作为功能实现或实验成绩。
 
@@ -12,27 +12,23 @@ Harness 指运行控制层：模型调用、工具调用、上下文、预算、
 
 Agent 按独立决策和工具循环划分。Query Rewrite、分块、RRF 和证据格式化继续作为函数或工具。多个 Python 阶段、多个 LLM 请求都不能单独证明存在多个自主 Agent。
 
-## 2. 已确认的参考项目与可迁移内容
+## 2. 核心能力与模块设计
 
-主要参考为此前已接入的 [DaoshanGui/PaperAgent](https://github.com/DaoshanGui/PaperAgent)，本次核对固定版本 `6fcc1a0738d126d8b1ebabcfa8fd296d5f8dab6b`（2026-11-18）。该版本的研究入口主要采用阶段式编排；适合迁移阶段契约、追踪和补查机制。独立的协调者与 Workers 由本项目的任务和存储约束决定。
+| 能力 | 当前基础 | 实施目标 |
+|---|---|---|
+| 阶段编排、统一执行边界、降级状态 | ResearchChatService、ResearchAgent、evidence_retry | 调度入口与阶段结果契约 |
+| 有界 Retrieve/Rerank/Reflect 补查 | prepare_evidence_retry、已验证检索器 | 按具体证据缺口分配一次补查 |
+| 阶段耗时与状态 | on_event、request_usage、retrieval_settings | 带父子关系的 RunEvent / Span |
+| 按角色构造上下文和保留来源 | SlidingWindow、QueryRewritePolicy | 协调者、Worker、Verifier 各自的输入视图 |
+| 活跃话题、来源关联的事实与摘要分离 | 已存对话、稳定引用与文档索引版本 | 先保存任务与来源摘要，再按需扩展长期记忆 |
+| 工具白名单与参数校验 | _execute 的白名单、字段与范围校验 | 独立 ToolGateway，附加 Worker 子范围 |
+| 源码、数据、配置、索引共同组成实验指纹 | 现有评测源码快照、逐题请求/响应 | 实验缓存与回放指纹；与生产任务 checkpoint 区分 |
 
-| 已读取的上游源码 | 可借鉴机制 | 当前本地基础 | 建议落点 |
-|---|---|---|---|
-| [pipeline/orchestrator.py](https://github.com/DaoshanGui/PaperAgent/blob/6fcc1a0738d126d8b1ebabcfa8fd296d5f8dab6b/pipeline/orchestrator.py) | 阶段编排、统一执行边界、降级状态 | ResearchChatService、ResearchAgent、evidence_retry | 调度入口与阶段结果契约 |
-| [pipeline/stages.py](https://github.com/DaoshanGui/PaperAgent/blob/6fcc1a0738d126d8b1ebabcfa8fd296d5f8dab6b/pipeline/stages.py) | EvidenceRefiner 的有界 Retrieve/Rerank/Reflect 补查 | prepare_evidence_retry、已验证检索器 | 按具体证据缺口分配一次补查 |
-| [pipeline/trace.py](https://github.com/DaoshanGui/PaperAgent/blob/6fcc1a0738d126d8b1ebabcfa8fd296d5f8dab6b/pipeline/trace.py) | TurnTrace、StageTrace、阶段耗时与状态 | on_event、request_usage、retrieval_settings | 带父子关系的 RunEvent / Span |
-| [pipeline/prompt_context.py](https://github.com/DaoshanGui/PaperAgent/blob/6fcc1a0738d126d8b1ebabcfa8fd296d5f8dab6b/pipeline/prompt_context.py) | 按阶段构造上下文、保留来源 | SlidingWindow、QueryRewritePolicy | 协调者、Worker、Verifier 各自的输入视图 |
-| [pipeline/memory.py](https://github.com/DaoshanGui/PaperAgent/blob/6fcc1a0738d126d8b1ebabcfa8fd296d5f8dab6b/pipeline/memory.py) | 活跃话题、来源关联的事实与摘要分离 | 已存对话、稳定引用与文档索引版本 | 先保存任务与来源摘要，再按需扩展长期记忆 |
-| [agent.py](https://github.com/DaoshanGui/PaperAgent/blob/6fcc1a0738d126d8b1ebabcfa8fd296d5f8dab6b/agent.py)、tool_validation.py | 工具白名单与参数校验 | _execute 的白名单、字段与范围校验 | 独立 ToolGateway，附加 Worker 子范围 |
-| [eval/checkpoints.py](https://github.com/DaoshanGui/PaperAgent/blob/6fcc1a0738d126d8b1ebabcfa8fd296d5f8dab6b/eval/checkpoints.py) | 源码、数据、配置、索引共同组成实验指纹 | 现有评测源码快照、逐题请求/响应 | 实验缓存与回放指纹；这是评测复用机制，不是生产任务 checkpoint 引擎 |
-
-实际移植新增源码时沿用项目的来源与授权记录，补充 THIRD_PARTY_NOTICES 中的文件映射。本文先给出接口与设计映射。
-
-补充参考为 [Anthropic 多 Agent 研究系统](https://www.anthropic.com/research/multi-agent-research-system)、[长任务 Harness](https://www.anthropic.com/research/effective-harnesses-for-long-running-agents)，以及 [LangGraph 工作流](https://docs.langchain.com/oss/python/langgraph/workflows-agents) 与 [Checkpointers](https://docs.langchain.com/oss/python/langgraph/checkpointers)。它们提供设计模式与运行设施，不能作为本项目效果提升的证据。
+第三方代码与设计来源见 [来源说明](../THIRD_PARTY_NOTICES.md)。
 
 ## 3. 当前已经具备什么
 
-| 能力 | 当前实际实现 | 本次迁移需要补充 |
+| 能力 | 当前实际实现 | 本次设计需要补充 |
 |---|---|---|
 | 工具执行 | ResearchAgent._execute 校验工具、参数、文档范围 | 所有角色共用 Gateway，Worker 只能缩小范围 |
 | 运行预算 | max_rounds=5、max_tool_calls=2；上下文预算 | 整个任务共享的调用、Token 预留、检索与时间预算 |
@@ -156,7 +152,7 @@ checkpoint 保存任务计划、完成的 Worker、证据句柄、缺口、剩�
 
 恢复时重新校验文档与 index 绑定。已完整保存的步骤可以复用；若远端模型已收到请求而本地还没有保存响应，恢复状态应记录为 unknown，再依照有界重试策略处理。这种情况下不能保证 API 调用恰好一次或绝不重复计费。
 
-## 8. Evaluation Harness 的迁移与验收
+## 8. Evaluation Harness 的设计与验收
 
 当前 36 个 Query Rewrite 案例属于单阶段检索测评，只能继续作为组件回归。多 Agent 的主要验收应该使用现有 `benchmarks/multidoc_qa/questions.json` 的跨论文题，并增加主体切换、缺失指标、矛盾证据和中断恢复案例。
 

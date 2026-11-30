@@ -1,4 +1,4 @@
-"""Prepare or sequentially resume the incomplete PaperAgent comparison suites.
+"""Prepare or sequentially resume the incomplete evaluation suites.
 
 Without --execute, only frozen plans and exact confirmed-response caches are
 prepared. Network outages stop execution before changing the active reports.
