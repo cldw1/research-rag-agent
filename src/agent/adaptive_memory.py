@@ -18,6 +18,7 @@ from src.storage.artifacts import fingerprint
 
 _RECALL = re.compile(r"回顾|先前|最初|此前|之前讨论|上次|\b(?:recall|revisit|earlier discussion|previously discussed|as we discussed|first question)\b", re.I)
 _FIRST = re.compile(r"最初|第一个问题|第一轮|\b(?:first question|first turn|initial question)\b", re.I)
+_EARLIEST = re.compile(r"最早|首次|第一次|\b(?:earliest|first mentioned|first discussion)\b", re.I)
 _CONSTRAINT = re.compile(r"仅|只|不要|不使用|至少|至多|排除|\b(?:only|without|exclude|at least|at most|do not|must not)\b|\d", re.I)
 _STOP = set("what which how why when where is are was were does do did it its they their them this that these those the a an of and or to in on for about please explain recall revisit earlier previous previously discussed question first turn initial".split())
 _CJK_STOP = {"之前", "先前", "讨论", "回顾", "最初", "什么", "怎么", "如何", "问题", "这个", "那个", "这些", "那些", "一下", "继续", "详细", "可以", "是否", "了吗", "为什么"}
@@ -60,6 +61,9 @@ class AdaptiveResearchMemory:
 
     def __init__(self, bindings, chunks, *, policy, model=None):
         self.policy, self.model = policy, model
+        self.coverage_first = policy.selection == "semantic-v3"
+        if self.coverage_first:
+            self.version = "evidence-memory-v3"
         self.bindings = dict(bindings)
         self.chunks = {(c["paper_id"], c["chunk_id"]): c for c in chunks}
         self.titles = {c["paper_id"]: c.get("title", c["paper_id"]) for c in self.chunks.values()}
@@ -70,6 +74,23 @@ class AdaptiveResearchMemory:
         self.backend = "not_needed"
         self.history_stats = {}
         self.projection_sizes = {}
+
+    def _recall(self, question):
+        return bool(_RECALL.search(question) or (self.coverage_first and _EARLIEST.search(question)))
+
+    def _first(self, question):
+        return bool(_FIRST.search(question) or (self.coverage_first and _EARLIEST.search(question)))
+
+    def _mentioned_papers(self, question):
+        """Recognize corpus titles/short titles, not inferred document identities."""
+        found = []
+        text = question.casefold()
+        for did, title in self.titles.items():
+            aliases = {title.casefold(), re.split(r"[:：]", title, maxsplit=1)[0].strip().casefold()}
+            if any(len(alias) >= 3 and re.search(r"(?<![a-z0-9])" + re.escape(alias) + r"(?![a-z0-9])", text)
+                   for alias in aliases):
+                found.append(did)
+        return found
 
     @classmethod
     def from_turns(cls, bindings, chunks, turns, *, policy, model=None):
@@ -108,7 +129,7 @@ class AdaptiveResearchMemory:
             for field in ("questions", "records", "facts", "unresolved_questions"):
                 self.state[field] = []
         by_key = {(f["document_id"], f["chunk_id"]): f for f in self.state["facts"]}
-        used = []
+        used, used_docs = [], set()
         for source in result.get("cited_sources", []):
             key = (source.get("paper_id"), source.get("chunk_id"))
             chunk = self.chunks.get(key)
@@ -121,6 +142,7 @@ class AdaptiveResearchMemory:
                 by_key.pop(key, None)
                 by_key[key] = fact
                 used.append(fact["citation"])
+                used_docs.add(fact["document_id"])
         facts = list(by_key.values())
         self.state["facts"] = facts[-self.policy.max_facts:]
         unresolved = bool(result.get("missing_document_ids") or result.get("multi_agent", {}).get("answer_status")
@@ -130,6 +152,8 @@ class AdaptiveResearchMemory:
         records.append({"question": question, "entities": sorted(identifiers(question)),
                         "constraint": bool(_CONSTRAINT.search(question)), "unresolved": unresolved,
                         "citations": sorted(set(used))})
+        if self.coverage_first:
+            records[-1]["documents"] = sorted(used_docs)
         before = len(records)
         records = records[-self.policy.archive_questions:]
         while len(records) > 1 and _size(records) > 96000:
@@ -177,7 +201,7 @@ class AdaptiveResearchMemory:
         if not records:
             return
         terms = _terms(question)
-        recall = bool(_RECALL.search(question))
+        recall = self._recall(question)
         if not recall:
             # A self-contained question starts a new active topic, but does not
             # delete the archive. Only explicitly named older entities may
@@ -192,10 +216,23 @@ class AdaptiveResearchMemory:
             overlap = len(terms & _terms(records[i]["question"])) / max(1, len(terms))
             return 2 * overlap + max(0., semantic.get(i, 0.)) + .15 * (i + 1) / count
         # Pin recent context for pronoun resolution, plus relevant older tasks.
-        pinned = [count-1] if recall else list(range(max(0, count-2), count))[::-1]
-        if _FIRST.search(question):
-            pinned.insert(0, 0)
         ranked = sorted(range(count), key=lambda i: (score(i), i), reverse=True)
+        pinned = [count-1] if recall else list(range(max(0, count-2), count))[::-1]
+        if self.coverage_first and recall:
+            explicit = self._mentioned_papers(question)
+            anchors = []
+            for did in explicit:
+                named_records = [i for i, r in enumerate(records) if did in self._mentioned_papers(r["question"])]
+                related = named_records or [i for i, r in enumerate(records) if did in r.get("documents", [])]
+                if related:
+                    anchors.append(min(related) if self._first(question) else next(i for i in ranked if i in related))
+            # For unnamed earliest-reference queries, keep the oldest anchor and
+            # lexical/semantic matches ahead of unrelated recent turns.
+            if not anchors and self._first(question):
+                anchors = [0]
+            pinned = anchors + ranked[:2] + pinned
+        elif self._first(question):
+            pinned.insert(0, 0)
         chosen = list(dict.fromkeys(pinned + ranked))[:4]
         self.selected = [records[i] for i in sorted(chosen)]
         self._priority = [records[i]["question"] for i in chosen]
@@ -209,7 +246,7 @@ class AdaptiveResearchMemory:
         if self.policy.enabled and needs_history(question):
             boundary = max((i for i, turn in enumerate(history) if NEW_TOPIC.search(turn[0]["content"])), default=0)
             eligible = history[boundary:]
-            recall = bool(_RECALL.search(question))
+            recall = self._recall(question)
             anchor = (0 if recall else max((i for i, t in enumerate(eligible)
                         if not needs_history(t[0]["content"])), default=0))
             recent = list(range(max(anchor, len(eligible)-2), len(eligible)))[::-1]
@@ -252,6 +289,26 @@ class AdaptiveResearchMemory:
             relevant = {c for r in records for c in r["citations"]}
             value["evidence_references"] = [deepcopy(f) for f in self.state["facts"] if f["citation"] in relevant
                 and (document_id is None or f["document_id"] == document_id) and self.valid_fact(f)]
+            if self.coverage_first:
+                # Protect a verified pointer for each requested/represented
+                # paper before allocating the remaining bounded pointer budget.
+                priority = {}
+                for i, q in enumerate(getattr(self, "_priority", [])):
+                    for r in records:
+                        if r["question"] == q:
+                            for citation in r["citations"]:
+                                priority.setdefault(citation, i)
+                refs = sorted(value["evidence_references"], key=lambda f: priority.get(f["citation"], 999))
+                buckets = {}
+                for ref in refs:
+                    buckets.setdefault(ref["document_id"], []).append(ref)
+                doc_order = list(dict.fromkeys(self._mentioned_papers(self.current_question or question or "") + list(buckets)))
+                ordered = []
+                while any(buckets.values()):
+                    for did in doc_order:
+                        if buckets.get(did):
+                            ordered.append(buckets[did].pop(0))
+                value["evidence_references"] = ordered
         if role == "rewrite":
             value.pop("unresolved_questions")
         limit = min(self.policy.projection_bytes, byte_budget) if byte_budget is not None else self.policy.projection_bytes
@@ -269,7 +326,7 @@ class AdaptiveResearchMemory:
                             if value[field][i] in priority else len(priority))
                 value[field].pop(worst)
             else:
-                value[field].pop(0)
+                value[field].pop(-1 if self.coverage_first and field == "evidence_references" else 0)
         self.projection_sizes[role] = max(self.projection_sizes.get(role, 0), _size(value))
         return value
 
@@ -280,5 +337,5 @@ class AdaptiveResearchMemory:
         return {"enabled": self.policy.enabled, "facts": len(self.state["facts"]),
                 "questions": len(self.state["questions"]), "archive_questions": len(self.state["records"]),
                 "stored_bytes": _size(self.state), "plan_projection_bytes": self.projection_sizes.get("plan", 0),
-                "compression": "semantic_selection_and_evidence_pointers-v2",
+                "compression": "coverage_first_evidence_pointers-v3" if self.coverage_first else "semantic_selection_and_evidence_pointers-v2",
                 "selection_backend": self.backend, **self.history_stats}

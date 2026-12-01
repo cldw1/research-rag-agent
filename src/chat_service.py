@@ -132,18 +132,22 @@ class ResearchChatService:
                 else:
                     messages = turn["messages"]
                 history.append(messages)
+            if adaptive_routing and rerank_policy is not None and rerank_policy.enabled:
+                from dataclasses import replace
+                rerank_policy = replace(rerank_policy, adaptive=True)
             retrieval_session=RetrievalSession(retriever, rerank_policy=rerank_policy, reranker=reranker)
             from src.agent.research_memory import ResearchMemory
             memory = ResearchMemory.from_turns(expected, retriever.chunks, turns, policy=memory_policy,
                                               model=getattr(retriever, 'model', None))
             original_history = history
-            if memory.policy.enabled and memory.policy.selection == 'semantic-v2':
+            if memory.policy.enabled and memory.policy.selection in ('semantic-v2', 'semantic-v3'):
                 history = memory.project_history(history, question)
                 if cancellation:
                     cancellation.check()
             agent_type, agent_options = ResearchAgent, {}
             if selected_mode == 'single':
                 agent_options['body_search_only'] = single_agent_body_only
+                agent_options['citation_guard'] = adaptive_routing or memory.policy.selection == 'semantic-v3'
             if selected_mode == 'multi':
                 from src.agent.multi_research import MultiResearchAgent
                 agent_type = MultiResearchAgent
@@ -161,7 +165,7 @@ class ResearchChatService:
                                   'rerank_policy': repr(rerank_policy),
                                   'corpus': fingerprint(retriever.chunks),
                                   'document_bindings': expected, 'model_config': provider.config.to_dict()})
-                if memory.policy.enabled and memory.policy.selection == 'semantic-v2':
+                if memory.policy.enabled and memory.policy.selection in ('semantic-v2', 'semantic-v3'):
                     agent_options['run_identity']['projected_history'] = fingerprint(history)
             agent = agent_type(provider, retrieval_session, sources=self.conversations.sources(conversation_id),
                                answer_policy=answer_policy, query_rewrite_policy=query_rewrite_policy,
@@ -170,7 +174,7 @@ class ResearchChatService:
                 for name, value in single_agent_limits.items():
                     setattr(agent, name, value)
             result = agent.run(question, history, cancellation=cancellation, on_event=on_event)
-            if selected_mode == 'single' and retry_policy and retry_policy.enabled:
+            if selected_mode == 'single' and retry_policy and retry_policy.enabled and result.get('citation_guard', {}).get('status') != 'abstained':
                 from src.agent.evidence_retry import apply_evidence_retry
                 result = apply_evidence_retry(agent, result, history, retry_policy)
             if cancellation:

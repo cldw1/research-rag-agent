@@ -1,0 +1,39 @@
+{
+  "date": "2026-12-01",
+  "status": "completed",
+  "reviewer": "independent_ai",
+  "human_review_pending": true,
+  "protocol": {
+    "papers": 20,
+    "task_model": "deepseek-flash",
+    "judge_model": "deepseek-flash",
+    "temperature": 0,
+    "task_max_output_tokens": 2500,
+    "judge_max_output_tokens": 900,
+    "embedding": "BAAI/bge-m3",
+    "reranker": "BAAI/bge-reranker-base",
+    "candidate_k": 40,
+    "adaptive_rerank": true,
+    "routing": "adaptive",
+    "memory": "semantic-v3",
+    "implementation_fingerprint": "b7eaf32de54a1136dfdfcdc2d8a994078c61d340e0320cb360e35fc580b5f5d6",
+    "corpus_sha256": "a2e71c762d98238b7563a65cdcf10c126c61d95b6e6c5c062839e9ce2d343e30",
+    "token_accounting": "reported_task_input_plus_output_excluding_judge",
+    "scoped_overlaps_main": true
+  },
+  "suites": {
+    "main": {"dialogues": 30, "turns": 120, "reviewed": 120, "correct_and_grounded": 120, "accuracy": 1.0, "input_tokens": 499692, "output_tokens": 40338, "total_tokens": 540030, "task_model_calls": 252, "p50_seconds": 6.517158850001579, "p95_seconds": 11.806955674999518, "invalid_citation_answers": 0, "execution_failures": 0, "unknown_usage_calls": 0},
+    "memory": {"dialogues": 6, "turns": 96, "reviewed": 96, "correct_and_grounded": 90, "accuracy": 0.9375, "input_tokens": 568560, "output_tokens": 45958, "total_tokens": 614518, "task_model_calls": 303, "p50_seconds": 7.125079399998867, "p95_seconds": 15.090933874999791, "invalid_citation_answers": 0, "execution_failures": 0, "unknown_usage_calls": 0},
+    "scoped": {"dialogues": 12, "turns": 24, "reviewed": 24, "correct_and_grounded": 23, "accuracy": 0.9583333333333334, "input_tokens": 126661, "output_tokens": 20447, "total_tokens": 147108, "task_model_calls": 71, "p50_seconds": 8.879389649999212, "p95_seconds": 24.939075990000582, "invalid_citation_answers": 0, "execution_failures": 0, "unknown_usage_calls": 0}
+  },
+  "main_historical": {
+    "initial": {"turns": 120, "correct_and_grounded": 87, "accuracy": 0.725, "total_tokens": 1189059, "execution_failures": 24, "review": "historical_recheck"},
+    "previous": {"turns": 120, "correct_and_grounded": 114, "accuracy": 0.95, "total_tokens": 869828, "execution_failures": 6, "invalid_citation_answers": 3, "p50_seconds": 10.061084299988579, "p95_seconds": 17.40430495999899}
+  },
+  "capabilities": {
+    "main": {"rewrite_required": {"correct": 46, "total": 46}, "cross_paper": {"correct": 12, "total": 12}, "second_retrieval_required": {"correct": 24, "total": 24}, "expected_refuse": {"correct": 24, "total": 24}, "expected_clarify": {"correct": 14, "total": 14}},
+    "memory": {"delayed_recall": {"correct": 6, "total": 6}, "reference_resolution": {"correct": 1, "total": 6}, "cross_paper_attribution": {"correct": 5, "total": 6}},
+    "scoped": {"comparison": {"correct": 11, "total": 12}, "clarification": {"correct": 12, "total": 12}}
+  },
+  "limitations": ["Fixed evaluation corpus and question set; no claim of generalization.", "Scoped subset overlaps main; no combined independent-sample accuracy.", "Historical comparisons are system-level, not isolated ablations.", "AI review; human review pending.", "Task usage excludes judge calls; end-to-end latency includes local retrieval."]
+}

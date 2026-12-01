@@ -5,6 +5,7 @@ Model loading is lazy and local-only during questions. See THIRD_PARTY_NOTICES.m
 """
 
 import math
+import re
 import time
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -26,9 +27,10 @@ class RerankPolicy:
     retrieval_weight: float = .5
     fallback: bool = True
     device: str = 'cpu'
+    adaptive: bool = False
 
     def __post_init__(self):
-        if (type(self.enabled) is not bool or type(self.fallback) is not bool
+        if (type(self.enabled) is not bool or type(self.fallback) is not bool or type(self.adaptive) is not bool
                 or type(self.candidate_k) is not int or not 10 <= self.candidate_k <= 64
                 or type(self.retrieval_weight) not in (int, float)
                 or not 0 <= self.retrieval_weight <= 1
@@ -72,8 +74,20 @@ class RerankedRetriever:
             self.last_rerank = member.last_rerank
             return result
         started = time.monotonic()
-        hits = self.inner.search(query, paper_id, max(top_k, self.policy.candidate_k),
-                                 max(candidate_k, self.policy.candidate_k), method=method, **kwargs)
+        shortlist = self.policy.candidate_k
+        reason = 'configured_full'
+        # Retain the full candidate budget for global multi-paper retrieval and
+        # complex synthesis. A selected single-paper worker usually needs a
+        # smaller shortlist; still run the same Cross-Encoder, never skip it.
+        scoped = len(getattr(self.inner, 'document_ids', (paper_id,))) == 1
+        complex_query = len(query) > 180 or bool(re.search(
+            r"综合|对比|比较|推导|矛盾|权衡|多个条件|\b(?:compare|contrast|synthesis|tradeoff|contradiction|derive)\b",
+            query, re.I))
+        if self.policy.adaptive and scoped and not complex_query and shortlist > 20:
+            shortlist = 20
+            reason = 'bounded_single_paper'
+        hits = self.inner.search(query, paper_id, max(top_k, shortlist),
+                                 max(candidate_k, shortlist), method=method, **kwargs)
         original = {c['chunk_id']: c for c in self.inner.get_paper_data(paper_id)['chunks']}
         seen, candidates = set(), []
         for hit in hits:
@@ -84,6 +98,7 @@ class RerankedRetriever:
             if cid not in seen:
                 seen.add(cid); candidates.append(hit)
         self.last_rerank = {'policy': asdict(self.policy), 'candidate_count': len(candidates),
+                            'candidate_budget': max(top_k, shortlist), 'budget_reason': reason,
                             'model_revision': MODEL_REVISIONS[self.policy.model_name],
                             'status': 'empty', 'duration_ms': 0}
         if not candidates:

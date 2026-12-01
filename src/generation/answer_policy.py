@@ -3,9 +3,17 @@
 from src.generation.context_builder import build_qa_prompt
 
 
-ANSWER_POLICY_VERSION = 'scientific-grounding-v2'
+ANSWER_POLICY_VERSION = 'scientific-grounding-v3'
 ANSWER_GROUNDING_RULES = """Scientific evidence and attribution rules:
 - Answer only the requested items, concisely unless detail is requested. Do not add background tables or extra settings.
+- Reserve bare numeric brackets [number] for current evidence citations. Format mathematical intervals,
+  numeric example labels, arrays and ranking examples as inline code or LaTeX, with actual evidence citations
+  outside that notation. Do not use literal formatting to hide an evidence citation.
+- If the question refers to a paper first or earlier discussed in this conversation, identify the referent
+  from the chronological dialogue context, not global publication priority. Verify the paper's factual claims
+  against current evidence; do not assert scholarly priority unless that is explicitly requested and supported.
+- For requests explicitly unrelated to academic research, briefly explain the research-workspace scope and
+  offer relevant help rather than performing the unrelated task. General academic explanations remain allowed.
 - For each paper, separate its own experiments from related-work/background mentions. A mentioned benchmark
   is not a benchmark evaluated in this paper unless the evidence says so. Cite each claim with its supporting [number].
 - Report a value only with the task/model, units and relevant measurement conditions supported by COMPLETE

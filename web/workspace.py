@@ -296,7 +296,7 @@ class Workspace:
                     from src.agent.multi_runtime import MultiAgentPolicy
                     result = ResearchChatService(self.conversations).ask(cid,payload['question'],provider,None,jid,
                         adaptive_routing=True,retriever_factory=load_source,
-                        memory_policy=MemoryPolicy(enabled=setting.get('memory',True), selection='semantic-v2'),
+                        memory_policy=MemoryPolicy(enabled=setting.get('memory',True), selection='semantic-v3'),
                         multi_agent_policy=MultiAgentPolicy(verification_mode='claims-v1' if setting.get('claim_audit',True) else 'legacy'),
                         rerank_policy=retrieval.rerank_policy(resolve_device(retrieval.device)),
                         resume_run_id=payload.get('resume_run_id'), retry_unknown=payload.get('retry_unknown',False),

@@ -332,6 +332,13 @@ class MultiResearchAgent(ResearchAgent):
                         'Use valid source numbers and cite every paper with available evidence; return a complete answer without tool calls.']}
                 reviews.append(review)
                 if not self._valid_draft(response, evidence) or not review["supported"]:
+                    # Keep immutable, previously audited units until a replacement
+                    # has actually passed verification. A malformed second audit
+                    # must not erase the first audit or promote the new draft.
+                    prior_review = review
+                    prior_response = response
+                    prior_evidence = evidence
+                    prior_selection_trace = self.selection_trace
                     # One bounded revision; never publish an unverified repair.
                     if self.multi_policy.verification_enabled and (len(rt.state["calls"]) + 2 <= self.multi_policy.max_model_calls or rt.state['nodes'].get('repair_started')):
                         rt.node('repair_started', True)
@@ -363,6 +370,18 @@ class MultiResearchAgent(ResearchAgent):
                         subset = (partial_answer(review, question) if self.multi_policy.partial_answers
                                   and not response.tool_calls and response.finish_reason != 'length'
                                   and not has_unexecuted_tool_protocol(response.content) else None)
+                        if (not subset and self.multi_policy.partial_answers and review.get('error_code')
+                                and not prior_response.tool_calls and prior_response.finish_reason != 'length'
+                                and not has_unexecuted_tool_protocol(prior_response.content)):
+                            prior_subset = partial_answer(prior_review, question)
+                            if prior_subset:
+                                # Restore precisely the evidence used in that audit,
+                                # including authorized current-turn source IDs.
+                                evidence = prior_evidence
+                                self.selection_trace = prior_selection_trace
+                                self.sent_this_turn = {(s['paper_id'], s['chunk_id']) for s in evidence['sources']}
+                                subset = prior_subset
+                                rt.event('verified_subset_recovery', 'completed')
                         partial = bool(subset)
                         response = Completion(subset or self._abstain(evidence, question))
                     else:

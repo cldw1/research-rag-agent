@@ -9,6 +9,7 @@ from markdown_it import MarkdownIt
 from markdown_it.common.utils import escapeHtml
 
 from src.agent.context_window import ByteTokenEstimator
+from src.generation.citations import citation_matches
 
 
 def answer_html(answer, references=()):
@@ -16,12 +17,19 @@ def answer_html(answer, references=()):
     numbers = {str(ref['number']) for ref in references}
 
     def render_text(items, idx, options, env):
-        escaped = escapeHtml(items[idx].content)
-        def citations(match):
-            values = re.findall(r'\d+', match[0])
-            return ', '.join(f'<button class="citation" data-reference="{n}" aria-label="查看引用 {n}">[{n}]</button>'
-                             if n in numbers else f'[{n}]' for n in values)
-        return re.sub(r'\[\s*\d+(?:\s*[,，]\s*\d+)*\s*\]', citations, escaped)
+        text = items[idx].content
+        parts, end = [], 0
+        for match in citation_matches(text):
+            parts.append(escapeHtml(text[end:match.start()]))
+            values = re.findall(r'\d+', match.group())
+            if not any(n in numbers for n in values):
+                parts.append(escapeHtml(match.group()))
+            else:
+                parts.append(', '.join(f'<button class="citation" data-reference="{n}" aria-label="查看引用 {n}">[{n}]</button>'
+                                      if n in numbers else f'[{n}]' for n in values))
+            end = match.end()
+        parts.append(escapeHtml(text[end:]))
+        return ''.join(parts)
 
     md.renderer.rules['text'] = render_text
     md.renderer.rules['image'] = lambda *args: '[图片]'
@@ -77,6 +85,8 @@ def readable_trace(result, seconds=0):
                    'prior_cross_paper_context':'延续跨文献研究上下文',
                    'grounded_default':'默认依据所选文献回答',
                    'multi_agent_unavailable':'当前模型或文献数量不满足多 Agent 条件'}
+        labels['out_of_scope'] = '非科研任务范围提示'
+        reasons['explicit_non_research_topic'] = '明确的非学术任务，无需检索'
         stages.append({'name':'意图识别与任务路由','attempt':1,'duration_ms':None,'status':'ok',
             'summary':labels.get(routing['route'],routing['route']),
             'details':[{'label':'策略版本','value':routing['version']},

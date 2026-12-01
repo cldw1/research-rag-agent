@@ -28,7 +28,7 @@ class MemoryPolicy:
                 or type(self.max_facts) is not int or type(self.max_questions) is not int
                 or type(self.projection_bytes) is not int
                 or not 1 <= self.max_questions <= 32 or not 512 <= self.projection_bytes <= 12000
-                or self.selection not in ('legacy', 'semantic-v2')
+                or self.selection not in ('legacy', 'semantic-v2', 'semantic-v3')
                 or type(self.archive_questions) is not int or not 12 <= self.archive_questions <= 128
                 or type(self.history_bytes) is not int or not 512 <= self.history_bytes <= 12000):
             raise ValueError('Invalid memory policy')
@@ -58,7 +58,7 @@ class ResearchMemory:
 
     @classmethod
     def from_turns(cls, bindings, chunks, turns, *, policy=None, model=None):
-        if policy and policy.selection == 'semantic-v2':
+        if policy and policy.selection in ('semantic-v2', 'semantic-v3'):
             from src.agent.adaptive_memory import AdaptiveResearchMemory
             return AdaptiveResearchMemory.from_turns(bindings, chunks, turns, policy=policy, model=model)
         completed = [t for t in turns if t['status'] == 'completed' and t['result'].get('agent_mode') != 'direct']

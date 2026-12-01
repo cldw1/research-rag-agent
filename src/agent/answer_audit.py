@@ -31,7 +31,8 @@ Return JSON only with this schema:
 Compare the plan requirements with the ORIGINAL question as well. If the plan
 omits any requested information, question_coverage.covered must be false and
 missing must describe the omitted user requirements. Never invent new requests.
-citations must exactly list the citations actually present in each unit.
+citations must exactly match the supplied unit citations list. Numeric literal
+notation in code or math is not a source. Judge support and coverage independently.
 Only supported units can appear in requirement unit_ids; mappings must agree
 in both directions. missing requirements have no unit_ids. At most one optional
 retrieval request {"document_id":"authorized ID","question":"specific query"}
@@ -161,7 +162,8 @@ def partial_answer(review, question):
         return None
     gaps = [r['text'] for r in review['requirements'] if r['status'] != 'answered'] + review['question_coverage']['missing']
     chinese = bool(re.search(r'[\u4e00-\u9fff]', question))
-    title = '以下为已通过逐项证据核验的部分结论，回答尚不完整：' if chinese else 'Verified partial answer; the response is incomplete:'
+    title = ('以下为已通过逐项证据核验的部分结论，回答尚不完整：' if chinese else 'Verified partial answer; the response is incomplete:') if gaps else (
+        '以下为通过逐项证据核验的结论：' if chinese else 'Evidence-verified conclusions:')
     gap_title = '尚未完整回答的要求：' if chinese else 'Requirements not fully answered:'
     # Gaps come from the task requirement text, not unsupported draft assertions.
     safe_gap = lambda s: escape(re.sub(r'[`\r\n]', ' ', s).replace('[', '［').replace(']', '］').strip())

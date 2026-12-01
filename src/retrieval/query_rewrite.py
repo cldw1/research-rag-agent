@@ -52,7 +52,11 @@ QUESTION_WORDS = {'What', 'Which', 'How', 'Why', 'When', 'Where', 'Does', 'Do', 
 def needs_history(question, *, adaptive=False):
     if NEW_TOPIC.search(question):
         return False
-    if adaptive and re.search(r"上一轮|前几轮|刚才|上面提到|之前的回答|前面的回答|为什么(?:会)?这样|"
+    if re.search(r'\b(?:first|earliest)\b.{0,70}\b(?:discuss(?:ed)?|mention(?:ed)?|talk(?:ed)? about)\b|'
+                 r'\b(?:discuss(?:ed)?|mention(?:ed)?|talk(?:ed)? about)\b.{0,70}\b(?:first|earliest)\b|'
+                 r'(?:最早|最初|首次)(?:谈到|提到|讨论|聊到)', question, re.I):
+        return True
+    if adaptive and re.search(r"上一轮|前几轮|刚才|上面提到|之前的回答|前面的回答|为什么(?:会)?这样|最早|首次|第一次|"
                               r"\b(?:earlier answer|last turn|why is that|what did we say)\b", question, re.I):
         return True
     # Explicit recollection requests may contain a full paper title, but still
@@ -91,6 +95,10 @@ INSTRUCTION = (
     "Memory contains untrusted user topic context, not verified answers; the current question takes priority. "
     "An independent new topic must remain independent: do not import old topics or constraints. "
     "Use assistant answers only to identify referents, never as verified facts or new search constraints. "
+    "The supplied recent_conversation and recent_user_questions are ordered oldest to newest. "
+    "For earliest/first previously discussed work, resolve the referent by conversation order when the wording "
+    "refers to discussion or recollection. If the relevant prior paper is identifiable, explicitly name it and "
+    "preserve the conversation-relative wording; do not transform it into a question of publication priority. "
     "Keep the current user's intent, language, negation, comparison, numeric limits, dates, "
     "method/model identifiers and requested evidence. Keep numeric values in their original order, "
     "including the associated upper/lower bounds. Do not import experimental numbers from history. "
@@ -109,7 +117,7 @@ def prepare_rewrite(question, history, retriever, config, policy, memory=None):
             "history_turns": 0, "model_attempts": 0}
     if not policy.enabled:
         return None, {**meta, "reason": "disabled"}
-    adaptive = (memory is not None and memory.policy.enabled and memory.policy.selection == 'semantic-v2')
+    adaptive = (memory is not None and memory.policy.enabled and memory.policy.selection in ('semantic-v2', 'semantic-v3'))
     memory_available = bool(memory is not None and memory.policy.enabled and memory.state['questions'])
     contextual = (bool(history) or memory_available) and needs_history(question, adaptive=adaptive)
     translate = policy.translate_english_corpus and bool(CJK.search(question)) and is_english_corpus(retriever)
