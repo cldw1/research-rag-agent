@@ -22,6 +22,8 @@ from src.storage.database import catalog_version, write_session
 from src.storage.document_store import LocalDocumentStore
 from src.storage.models import ConversationTurn, ConversationRecord
 from src.retrieval.evidence_retry import EvidenceRetryPolicy
+from src.retrieval.profiles import RetrievalProfile, PRESETS, resolve_device, device_status
+from src.embedding import MODEL_NAME, MULTILINGUAL_MODEL, EMBEDDING_MODELS
 from web.reader import DocumentReader
 from web.presentation import answer_html, usage_summary, readable_trace, session_metrics
 from web.store import WorkspaceStore
@@ -45,6 +47,20 @@ class Workspace:
         self.lock, self.resources_lock = RLock(), RLock()
         self.live_jobs, self.tokens, self.credentials = {}, {}, OrderedDict()
         self.futures, self.cache, self.resources = {}, OrderedDict(), None
+        self.resource_key = None
+        self.injected_embedding_loader = embedding_loader is not None
+        saved = self.store.preference('retrieval_profile')
+        configured = os.getenv('RAG_EMBEDDING_MODEL')
+        existing = {p['embedding_model'] for p in self.documents.list_documents() if p['index_id']}
+        default = (RetrievalProfile(configured) if configured in EMBEDDING_MODELS else
+                   PRESETS['quality'] if not existing and not self.injected_embedding_loader else
+                   RetrievalProfile(MULTILINGUAL_MODEL) if existing == {MULTILINGUAL_MODEL} else RetrievalProfile())
+        try:
+            self.retrieval_profile = RetrievalProfile(**saved) if saved else default
+        except (ValueError, TypeError):
+            self.retrieval_profile = default
+        if not saved:
+            self.store.set_preference('retrieval_profile',self.retrieval_profile.to_dict())
         self._recover()
 
     @property
@@ -83,25 +99,32 @@ class Workspace:
             setting = self.credentials.get(browser)
             if setting:
                 self.credentials.move_to_end(browser)
-                return setting
+                return {**setting, 'retrieval': self.retrieval_profile.to_dict(), 'rerank':self.retrieval_profile.rerank}
         preset = CATALOG['DeepSeek']
         key = os.getenv(preset['key_env'], '')
         if key == 'your_deepseek_api_key_here':
             key = ''
         return {'config': ModelConfig(stream=True), 'key': key, 'retry': False,
                 'grounded': False, 'evidence_order': 'rrf', 'agent_mode': 'auto', 'memory': True,
-                'claim_audit': True, 'rerank': False}
+                'claim_audit': True, 'rerank': self.retrieval_profile.rerank, 'retrieval':self.retrieval_profile.to_dict()}
 
     def configure(self, browser, body):
         allowed = {'provider_name','model','base_url','api_key','temperature','max_output_tokens',
                    'context_window','stream','supports_tools','retry','grounded','evidence_order','clear_key','agent_mode','memory',
-                   'claim_audit','rerank'}
+                   'claim_audit','rerank','retrieval'}
         if set(body)-allowed:
             raise ValueError('模型设置包含未知字段')
         preset = CATALOG.get(body.get('provider_name','DeepSeek'))
         if not preset:
             raise ValueError('请选择支持的供应商')
         old = self.settings(browser)
+        retrieval = self.retrieval_profile
+        if 'retrieval' in body:
+            if not isinstance(body['retrieval'],dict):raise ValueError('Invalid retrieval configuration')
+            retrieval=RetrievalProfile(**body['retrieval'])
+            resolve_device(retrieval.device)
+        elif 'rerank' in body:
+            retrieval=RetrievalProfile(**{**retrieval.to_dict(),'rerank':body['rerank']})
         for name in ('stream','supports_tools','retry','grounded','clear_key','memory','claim_audit','rerank'):
             if name in body and not isinstance(body[name], bool):
                 raise ValueError('开关参数应为布尔值')
@@ -132,6 +155,9 @@ class Workspace:
                    'claim_audit':body.get('claim_audit',old.get('claim_audit',True)),
                    'rerank':body.get('rerank',old.get('rerank',False))}
         with self.lock:
+            if retrieval != self.retrieval_profile:
+                self.store.set_preference('retrieval_profile',retrieval.to_dict())
+                self.retrieval_profile=retrieval
             self.credentials[browser] = setting
             while len(self.credentials)>128:
                 self.credentials.popitem(last=False)
@@ -143,13 +169,18 @@ class Workspace:
                 'retry':setting['retry'],'grounded':setting['grounded'],
                 'evidence_order':setting['evidence_order'], 'agent_mode':setting.get('agent_mode','auto'),
                 'memory':setting.get('memory',True), 'claim_audit':setting.get('claim_audit',True),
-                'rerank':setting.get('rerank',False), 'providers':CATALOG}
+                'rerank':setting.get('rerank',False), 'providers':CATALOG,
+                'retrieval':setting['retrieval'], 'retrieval_presets':{k:v.to_dict() for k,v in PRESETS.items()},
+                'retrieval_devices':device_status(),
+                'indexes_needing_rebuild':sum(p['indexed'] and not p['index_compatible'] for p in self.papers())}
 
     def papers(self, include_deleted=False):
         annotations = self.store.metadata()
         return [{**row, 'id':row['document_id'], 'title':annotations.get(row['document_id'],{}).get('title',row['filename']),
                  'tags':annotations.get(row['document_id'],{}).get('tags',[]), 'format':row['file_type'],
-                 'indexed':bool(row['index_id']), 'has_original':True, 'source':'', 'published':'','venue':''}
+                 'indexed':bool(row['index_id']),
+                 'index_compatible':bool(row['index_id']) and (self.injected_embedding_loader or row['embedding_model']==self.retrieval_profile.embedding_model),
+                 'has_original':True, 'source':'', 'published':'','venue':''}
                 for row in self.documents.list_documents(include_deleted=include_deleted)]
 
     def selected(self, ids, *, indexed=False, include_deleted=False):
@@ -163,18 +194,38 @@ class Workspace:
             raise StorageError('not_indexed','所选文献尚未全部建立索引')
         return result
 
-    def embeddings(self):
+    def embeddings(self, retrieval=None, *, allow_download=False):
+        retrieval = retrieval or self.retrieval_profile
+        device=resolve_device(retrieval.device)
+        key=(retrieval.embedding_model,device)
         with self.resources_lock:
-            if self.resources is None:
-                if self.embedding_loader is None:
+            if self.resources is None or self.resource_key!=key:
+                self.cache.clear()
+                self.resources=None
+                if self.injected_embedding_loader:
+                    self.resources=self.embedding_loader()
+                else:
                     from src.embedding import load_embedding_resources
-                    self.embedding_loader = load_embedding_resources
-                self.resources = self.embedding_loader()
+                    try:
+                        self.resources=load_embedding_resources(model_name=retrieval.embedding_model,device=device,local_files_only=not allow_download)
+                    except (OSError, RuntimeError) as exc:
+                        raise StorageError('embedding_unavailable','检索模型未就绪，请检查本地模型缓存及运行设备，或先执行模型准备脚本。') from exc
+                self.resource_key=key
             return self.resources
 
-    def retriever(self, ids, order='rrf'):
-        records = self.selected(ids,indexed=True)
-        signature = (tuple((r['id'],r['index_id']) for r in records),order if len(ids)>1 else 'rrf')
+    def require_retrieval_scope(self, ids, retrieval=None):
+        retrieval=retrieval or self.retrieval_profile
+        if not isinstance(ids,list) or not ids or any(not isinstance(i,str) or not i for i in ids) or len(set(ids))!=len(ids):
+            raise StorageError('invalid_document_selection','请至少选择一篇不同的已索引文献')
+        records=self.selected(ids,indexed=True)
+        if not self.injected_embedding_loader and any(r['embedding_model']!=retrieval.embedding_model for r in records):
+            raise StorageError('model_mismatch','所选论文的索引与当前 Embedding 模型不匹配，请在论文库重建索引或切回原模型。')
+        return records
+
+    def retriever(self, ids, order='rrf', retrieval=None):
+        retrieval=retrieval or self.retrieval_profile
+        records = self.require_retrieval_scope(ids,retrieval)
+        signature = (tuple((r['id'],r['index_id']) for r in records),order if len(ids)>1 else 'rrf',retrieval.embedding_model,resolve_device(retrieval.device))
         with self.resources_lock:
             if signature in self.cache:
                 value = self.cache.pop(signature)
@@ -182,7 +233,7 @@ class Workspace:
                     self.documents.assert_active(row['id'],row['index_id'])
                 self.cache[signature] = value
                 return value
-            model,_,profile = self.embeddings()
+            model,_,profile = self.embeddings(retrieval)
             value = self.documents.load_scoped_retriever(ids,model,profile,evidence_order=signature[1])
             self.cache[signature] = value
             while len(self.cache)>4 or (len(self.cache)>1 and sum(len(r.chunks) for r in self.cache.values())>50000):
@@ -218,8 +269,11 @@ class Workspace:
             token.check()
             if kind=='chat':
                 details = self.conversations.details(cid,require_active=True)
-                progress('正在加载已选文献的持久化索引')
-                source = self.retriever([d['document_id'] for d in details['documents']],setting['evidence_order'])
+                progress('正在识别研究问题')
+                retrieval=RetrievalProfile(**setting.get('retrieval',self.retrieval_profile.to_dict()))
+                def load_source():
+                    progress('正在加载已选文献的持久化索引')
+                    return self.retriever([d['document_id'] for d in details['documents']],setting['evidence_order'],retrieval)
                 provider = self.provider_factory(setting['config'],setting['key'])
                 def callback(event):
                     label=event['kind']
@@ -240,11 +294,11 @@ class Workspace:
                 try:
                     from src.agent.research_memory import MemoryPolicy
                     from src.agent.multi_runtime import MultiAgentPolicy
-                    from src.retrieval.cross_encoder import RerankPolicy
-                    result = ResearchChatService(self.conversations).ask(cid,payload['question'],provider,source,jid,
-                        memory_policy=MemoryPolicy(enabled=setting.get('memory',True)),
+                    result = ResearchChatService(self.conversations).ask(cid,payload['question'],provider,None,jid,
+                        adaptive_routing=True,retriever_factory=load_source,
+                        memory_policy=MemoryPolicy(enabled=setting.get('memory',True), selection='semantic-v2'),
                         multi_agent_policy=MultiAgentPolicy(verification_mode='claims-v1' if setting.get('claim_audit',True) else 'legacy'),
-                        rerank_policy=RerankPolicy(enabled=setting.get('rerank',False)),
+                        rerank_policy=retrieval.rerank_policy(resolve_device(retrieval.device)),
                         resume_run_id=payload.get('resume_run_id'), retry_unknown=payload.get('retry_unknown',False),
                         agent_mode=setting.get('agent_mode','auto'),
                         provider_factory=lambda: self.provider_factory(setting['config'],setting['key']),
@@ -270,7 +324,8 @@ class Workspace:
             elif kind=='index':
                 reports=[]
                 filenames={p['id']:p['filename'] for p in self.papers(include_deleted=True)}
-                model,counter,profile=self.embeddings()
+                retrieval=RetrievalProfile(**payload.get('retrieval',self.retrieval_profile.to_dict()))
+                model,counter,profile=self.embeddings(retrieval,allow_download=True)
                 for i,did in enumerate(payload['document_ids'],1):
                     token.check();progress(f'正在构建索引 {i}/{len(payload["document_ids"])}')
                     try:
@@ -306,12 +361,12 @@ class Workspace:
                 self.futures.pop(jid,None)
 
     def reference(self,cid,number):
-        details=self.conversations.details(cid)
+        self.conversations.details(cid)
         source=next((s for s in self.conversations.sources(cid) if s['citation']==number),None)
         if source is None:
             raise KeyError(number)
         item=dict(source)
-        item['persistent_index_id']=next(d['index_id'] for d in details['documents'] if d['document_id']==source['paper_id'])
+        # Citations store their own immutable index, not the next-turn scope.
         return self.reader.reference(item)
 
     def present_result(self,cid,result,seconds=0):
@@ -319,6 +374,7 @@ class Workspace:
         names={r['id']:r for r in self.papers()}
         refs=[]
         for n in result.get('cited_numbers',[]):
+            if n in result.get('invalid_citations',[]):continue
             source=sources.get(n)
             if not source:continue
             paper=names.get(source['paper_id'],{})

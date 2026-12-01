@@ -30,7 +30,20 @@ class WorkspaceStore:
                 CREATE TABLE IF NOT EXISTS document_metadata (
                     document_id TEXT PRIMARY KEY, title TEXT NOT NULL, tags TEXT NOT NULL
                 );
+                CREATE TABLE IF NOT EXISTS workspace_preferences (
+                    name TEXT PRIMARY KEY, value TEXT NOT NULL
+                );
             """)
+
+    def preference(self, name):
+        with self.connect() as db:
+            row=db.execute('SELECT value FROM workspace_preferences WHERE name=?',(name,)).fetchone()
+        return json.loads(row['value']) if row else None
+
+    def set_preference(self, name, value):
+        with self.connect() as db:
+            db.execute('INSERT INTO workspace_preferences(name,value) VALUES (?,?) ON CONFLICT(name) DO UPDATE SET value=excluded.value',
+                       (name,dumps(value)))
 
     @contextmanager
     def connect(self):

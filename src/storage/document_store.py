@@ -220,6 +220,7 @@ class LocalDocumentStore:
                     "file_type": record.file_type, "file_size": record.file_size,
                     "status": record.status, "created_at": record.created_at, "deleted_at": record.deleted_at,
                     "parse_id": record.current_parse_id, "index_id": record.active_index_id,
+                    "embedding_model": index.embedding_profile.get('model_name') if index else None,
                     "chunk_count": index.chunk_count if index else 0, "processing_job_id": record.processing_job_id})
             return result
 

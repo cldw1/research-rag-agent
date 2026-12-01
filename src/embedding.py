@@ -12,14 +12,15 @@ MULTILINGUAL_MODEL = "BAAI/bge-m3"
 EMBEDDING_MODELS = (MODEL_NAME, MULTILINGUAL_MODEL)
 
 
-def load_embedding_resources(*, local_files_only=False, model_name=None):
+def load_embedding_resources(*, local_files_only=False, model_name=None, device='cpu'):
     from sentence_transformers import SentenceTransformer
 
     model_name = model_name or os.environ.get('RAG_EMBEDDING_MODEL') or MODEL_NAME
     if model_name not in EMBEDDING_MODELS:
         raise ValueError('Unsupported embedding model; select BGE-small or BGE-M3')
     root = Path(__file__).resolve().parents[1]
-    model = SentenceTransformer(model_name, device="cpu", cache_folder=str(root / "models" / "embedding_cache"),
+    from src.retrieval.profiles import resolve_device
+    model = SentenceTransformer(model_name, device=resolve_device(device), cache_folder=str(root / "models" / "embedding_cache"),
                                local_files_only=local_files_only, trust_remote_code=False)
     # Keep CPU memory bounded even though BGE-M3 supports 8192 tokens.
     if model_name == MULTILINGUAL_MODEL:

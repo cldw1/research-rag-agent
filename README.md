@@ -1,18 +1,14 @@
 # Research RAG Agent
 
-**面向科研文献的可追溯问答助手：多格式文档、混合检索、工具调用与持久化会话。**
+面向科研文献的可追溯问答助手，支持多格式文档、混合检索、动态 Agent 调度与持久化多轮对话。
 
-Research RAG Agent 是面向科研文献的智能助手，支持 PDF、DOCX、Markdown 和 TXT 解析、结构化分块与持久化索引，帮助用户围绕单篇或多篇论文进行多轮问答、方法比较和结论分析。
+Research RAG Agent 提供 ScholarLens 科研工作台，支持 PDF、DOCX、Markdown 和 TXT 的解析、结构化分块及索引管理，帮助用户围绕单篇或多篇论文进行精读、方法比较、结论分析与证据追溯。
 
-系统采用 BM25 + BGE/FAISS 混合检索，通过 RRF 融合排名、Anchor-First 组织证据，并按论文分配多文档候选。原生 Python Agent 通过工具调用查询目录和检索正文，回答关联文档、Chunk 及真实页码或段落位置。
+系统采用 BM25 + BGE/FAISS 混合检索，结合 RRF、Cross-Encoder 重排与 Anchor-First 组织证据，并按问题意图、复杂度和文献范围选择直接解释、单 Agent、逐篇取证工作流或多 Agent 协作。多轮问答通过本地语义记忆筛选相关历史，论文结论以重新检索的原文为依据，引用可定位至具体文档、Chunk 和真实页码或段落。
 
-工程层使用 SQLAlchemy + SQLite 保存文档、会话和引用，本地保存原文与版本化索引，按预算管理历史回合，支持多模型适配、流式生成、历史恢复及 Markdown 导出。
+工程层使用 SQLAlchemy + SQLite 管理文档、会话及引用，本地保存原文与版本化索引，支持多模型适配、流式生成、历史恢复和 Markdown 导出。检索实验与问答实验的指标、口径和复现方式统一见下方评测结果。
 
-在 QASPER Test 的 1,216 道证据检索题上，Hybrid Hit@5 达到 **73.77%**，较 Dense 提高 **6.83 个百分点**。仓库提供评测协议、逐题结果和复现脚本。
-
-**2026-11-30 最新评测：** 在 30 组四轮主对话（每个对照臂共 120 轮）中，AI 评分正确且有据的回答达到 **95.00%（114/120）**，较原版本 72.50% 提升 22.50 个百分点；同题已报告生成 Token 降低 **26.85%**。R100 检索采用 BGE-M3 与重排后，Recall@10 达到 **84%**。详见 [最新评测报告](docs/reference_alignment_20261130.md)。当前代码包含测评后的局部修复，未将其纳入已公布成绩；人工复核尚待完成。
-
-[快速开始](#快速开始) · [使用指南](docs/user_guide.md) · [系统架构](docs/architecture.md) · [评测结果](docs/evaluation.md) · [QASPER 协议](docs/benchmark.md)
+[快速开始](#快速开始) · [使用指南](docs/user_guide.md) · [系统架构](docs/architecture.md) · [评测结果](#评测结果) · [QASPER 协议](docs/benchmark.md)
 
 ## 核心功能
 
@@ -22,11 +18,12 @@ Research RAG Agent 是面向科研文献的智能助手，支持 PDF、DOCX、Ma
 | 文档解析 | PyMuPDF 文本提取、OOXML 结构解析；可选 Tesseract 或 Docling/RapidOCR 处理扫描文档 |
 | 结构化分块 | Fixed、Recursive、Structure、Adaptive 与可选 HybridChunker，结合结构和 Embedding Token 预算 |
 | 混合检索 | BM25 + BGE-small-en-v1.5 / BGE-M3 + FAISS，RRF 融合、可选 Cross-Encoder 重排与 Anchor-First 证据组织 |
-| 提问改写 | 多轮追问指代与省略补全、英文论文 BM25 查询翻译、约束校验与失败回退，保留原始问题及改写记录 |
+| 检索配置 | 快速、均衡及高质量档位，独立选择 Embedding、重排模型和候选数；自动选择 CPU/CUDA，校验索引兼容性 |
+| 查询改写 | 多轮追问的指代消解与省略补全；英文查询生成、约束校验及失败回退 |
 | 多文献问答 | 所选文献或全库问答，不设篇数硬上限，按相关性与上下文预算选取证据并区分来源 |
-| 科研 Agent | 原生 Python Tool Calling，目录查询与正文检索，工具参数、文档范围和执行预算校验 |
-| 上下文管理 | 按输入预算选择完整历史回合，保留工具调用及返回消息的配对关系 |
-| 对话体验 | 流式生成、停止、重新生成、历史恢复、重命名、Markdown 导出 |
+| 科研 Agent | 原生 Python Tool Calling、意图识别、动态任务路由、单/多 Agent 协作与证据核验 |
+| 上下文与记忆 | 主题隔离、相关历史的语义召回与段落级压缩、来源索引记忆、角色上下文及任务恢复 |
+| 对话体验 | 同一会话调整文献范围、流式生成与停止、重新生成、历史恢复、重命名和 Markdown 导出 |
 | 模型适配 | DeepSeek、OpenAI Responses、Claude、Gemini、百炼和自定义 OpenAI-compatible 服务 |
 | 引用追踪 | 会话内稳定编号，关联具体文档、索引版本、Chunk、PDF 页码或段落/行号 |
 | 原文阅读 | PDF 页面与可选文字层、引用高亮、侧栏放大阅读、选段提问与已保存分块查看 |
@@ -45,7 +42,8 @@ flowchart TD
     INGEST --> INDEX["BGE 编码与版本化索引"]
     INDEX --> STORE["SQLite 与本地文件"]
     CHAT <--> STORE
-    CHAT --> AGENT["Agent Loop 与上下文预算"]
+    CHAT --> AGENT["意图路由与 Agent 调度"]
+    CHAT <--> MEM["选择性记忆与上下文预算"]
     AGENT <--> MODEL["模型协议适配"]
     AGENT <--> TOOL["目录查询与正文检索"]
     TOOL --> RAG["混合检索与证据组织"]
@@ -60,9 +58,19 @@ flowchart TD
 
 1. 将查询限定在当前会话选择的文档及对应索引版本中。
 2. BM25 与 Dense 分别召回；Dense 使用归一化 BGE 向量和 FAISS IndexFlatIP。
-3. 等权 RRF 融合排名，默认常数为 60。
-4. 多文档检索按论文分配候选；Anchor-First 优先保留命中证据，再按预算扩展相邻段落。
+3. RRF 融合稀疏与稠密排名，按检索场景选择候选分配策略；可选 Cross-Encoder 重排。
+4. Anchor-First 优先保留命中证据，再按预算扩展相邻段落；区分各篇论文的来源。
 5. 为证据注册稳定引用，生成回答后保存本轮配置、消息和来源关系。
+
+工作台将本地检索资源与生成模型独立配置，可按文献语言、质量和延迟需求选择检索档位。
+
+| 档位 | Embedding | 重排模型 | 候选数 |
+|---|---|---|---:|
+| 快速 | BGE-small-en-v1.5 | 不启用 | — |
+| 均衡 | BGE-M3 | MiniLM-L6-v2 | 20 |
+| 高质量 | BGE-M3 | BGE-reranker-base | 40 |
+
+新工作区默认使用高质量档位；已有工作区优先保留原索引兼容性。设备支持自动选择、CPU 或 CUDA；更换 Embedding 模型需要主动重建不兼容索引，调整重排策略和设备无需重新编码文档。
 
 ### Agent 与上下文
 
@@ -71,9 +79,20 @@ flowchart TD
 | `get_paper_outline` | 会话范围 ID 或其中一篇文档 ID | 按文档区分的章节/页面标签与 Chunk 统计 |
 | `search_research_paper` | 会话范围、检索问题及可选文档 ID | 证据文本、来源位置、排名与文档覆盖信息 |
 
-Agent 负责调用模型、校验工具参数、执行工具并回传结果。单轮问答最多进行五轮模型请求和两次工具尝试；可选证据补检最多增加一次生成请求。每次请求前按预算选择完整历史回合，避免拆散工具请求与返回消息。生成上下文采用带封装余量的预算估算，Embedding 分块使用 BGE 的真实 tokenizer。
+Agent 负责调用模型、校验工具参数、执行工具并回传结果。单 Agent 主循环最多进行五轮模型请求和两次工具尝试；可选证据补检最多增加一次生成请求。自动模式根据问题意图与复杂度选择执行路径，保留手动指定 Agent 模式的选项。
 
-多文档证据顺序、证据不足时补检一次、强调来源与实验条件均可在界面选择；默认使用 RRF，后两项默认关闭。配置、作用范围和成本见 [使用指南](docs/user_guide.md)。
+| 问题类型 | 调度方式 |
+|---|---|
+| 通用概念、功能说明或歧义问题 | 直接解释或澄清，不检索论文 |
+| 论文事实问答 | 单 Agent 检索、回答与引用 |
+| 常规跨论文比较 | 逐篇取证、综合回答和核查 |
+| 复杂跨论文研究 | 规划、独立 Worker 取证、综合与核查 |
+
+多 Agent 协作适用于同时选择 2–5 篇论文且模型支持工具调用的场景。科研记忆归档当前文献版本下最多 64 个不同研究问题，结合本地 Embedding 相似度、关键词及话题关系召回历史，将相关问答限定在最多 3 轮与 4,500 字节的历史预算内。历史工具结果不再重复发送，原始会话和引用仍完整保存。记忆只保存可验证的来源索引指针，不能替代本轮重新取得的原文证据。
+
+生成上下文采用带封装余量的字节预算估算，Embedding 分块使用 BGE 的真实 tokenizer。证据不足时允许有界补检，或交付已有证据支持的部分结论。
+
+实现及配置见 [多 Agent 协作](docs/multi_agent.md)、[科研记忆与运行控制](docs/research_memory_harness.md) 和 [使用指南](docs/user_guide.md)。
 
 ## 快速开始
 
@@ -85,17 +104,22 @@ cd research-rag-agent
 python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install --upgrade pip
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
-Copy-Item .env.example .env
+if (-not (Test-Path .env)) { Copy-Item .env.example .env }
 .\.venv\Scripts\python.exe start.py
 ```
 
-打开 [本地工作台](http://127.0.0.1:8000)：
+打开 [本地工作台](http://127.0.0.1:8000)。首次启动时文献库为空，不会自动导入示例论文，也不会提前加载检索模型。
 
-1. 进入 **论文库**，拖入或批量选择文件；原文与解析结果在后台保存。
-2. 编辑标题与标签，按类型和状态筛选，选择文献并建立检索索引。
-3. 点击 **模型与检索设置**，选择供应商，填写模型名、API Key 和参数。
-4. 勾选已索引文献，点击 **所选文献问答**；也可点击 **全库问答** 使用当前全部已索引文献。
-5. 点击回答引用，在右侧查看原文与实际匹配的高亮；也可选中文字后提问。
+1. 在首页点击导入论文，进入文献库选择文件并建立索引。
+2. 在模型与检索设置中选择供应商、模型及 API Key。
+3. 返回问答空间，展开文献选择器，选取一篇或多篇论文后确认。发送首个问题时才建立新会话。
+4. 点击回答中的引用，查看原文高亮或选择段落继续追问。
+
+已有文献、索引和历史会话会在同一数据目录中保留。如需全新的独立工作区，可指定一个尚未使用的数据目录：
+
+```powershell
+.\.venv\Scripts\python.exe start.py --data-dir data/clean_workspace --port 8001
+```
 
 更换端口可运行 `start.py --port 8001`；服务仅监听本机。无需 Node.js 或前端构建。Streamlit 保留文档高级解析与 QASPER / 章节检索入口：
 
@@ -109,7 +133,7 @@ BGE 首次使用会下载到 `models/embedding_cache/`，有缓存后可离线�
 
 ### QASPER 数据准备
 
-首页保留 QASPER 论文检索与指定 PDF 的章节检索入口。交互示例使用固定种子选择的 30 篇 Validation 论文，每篇一个问题；与 Test 评测产物分别保存。
+Streamlit 保留 QASPER 论文检索与指定 PDF 的章节检索入口。交互示例使用固定种子选择的 30 篇 Validation 论文，每篇一个问题；与 Test 评测产物分别保存。
 
 ```powershell
 .\.venv\Scripts\python.exe scripts/prepare_validation_sample.py
@@ -128,9 +152,44 @@ BGE 首次使用会下载到 `models/embedding_cache/`，有缓存后可离线�
 |---|---:|---:|---:|---:|
 | BM25 | 64.72% | 51.04% | 0.3908 | 0.3767 |
 | Dense | 66.94% | 54.29% | 0.4279 | 0.4098 |
-| Hybrid | **73.77%** | **60.05%** | **0.4723** | **0.4507** |
+| Hybrid | 73.77% | 60.05% | 0.4723 | 0.4507 |
 
-Hybrid 相对 Dense 的 Hit@5 提高 **6.83 个百分点**，论文级配对 bootstrap 95% 区间为 **[4.42, 9.26] 个百分点**。同一证据预算下，Anchor-First 将来源段落覆盖从 60.05% 提高至 64.37%。完整协议、指标和耗时见 [QASPER 评测](docs/benchmark.md)，原始汇总见 [结构化结果](results/qasper_test_summary.json)。
+Hybrid 相对 Dense 的 Hit@5 提高 6.83 个百分点，论文级配对 bootstrap 95% 区间为 [4.42, 9.26] 个百分点。同一证据预算下，Anchor-First 将来源段落覆盖从 60.05% 提高至 64.37%。完整协议、指标和耗时见 [QASPER 评测](docs/benchmark.md)，原始汇总见 [结构化结果](results/qasper_test_summary.json)。
+
+### 多轮科研问答
+
+基于 20 篇论文的公开题集，选取 30 组四轮主对话，每个版本评测 120 轮，覆盖追问指代消解、跨论文比较和二次检索等场景。使用真实模型生成、独立模型调用评分，执行失败计为不正确。
+
+| 指标 | 优化前 | 优化后 |
+|---|---:|---:|
+| 正确且有据的回答 | 87/120（72.50%） | 114/120（95.00%） |
+| 追问改写相关轮次正确率 | 36/46（78.26%） | 46/46（100%） |
+| 跨论文轮次正确率 | 9/12（75.00%） | 12/12（100%） |
+| 二次检索相关轮次正确率 | 14/24（58.33%） | 24/24（100%） |
+| 执行失败 | 24 | 6 |
+| 已报告生成 Token | 1,189,059 | 869,828 |
+
+同题多项优化后，正确且有据的回答比例提高 22.50 个百分点，已报告生成 Token 减少 26.85%。在该轮版本内部的对照实验中，baseline 为 112/120（93.33%），current 为 114/120（95.00%）。历史对比反映检索、上下文和恢复策略的综合变化，不是单一模块的消融收益。评分采用独立模型审核，尚待人工复核；后续检索配置、动态调度与语义记忆改进尚未纳入该组正式成绩。
+
+### 中文论文证据检索
+
+在 R100 检索评测集的 100 道原始中文问题上，使用相同英文论文语料和固定的 Gold Chunk 标注，对比不同 Embedding 与重排方案。检索不使用标准答案或标注证据构造查询。
+
+| 检索方案 | Recall@1 | Recall@5 | Recall@10 | MRR@10 |
+|---|---:|---:|---:|---:|
+| 初始 BGE-small 混合重排 | 1% | 3% | 3% | 0.0145 |
+| BGE-small 全局混合重排 | 9% | 19% | 33% | 0.1415 |
+| BGE-M3 Dense | 27% | 57% | 72% | 0.4033 |
+| BGE-M3 Hybrid | 11% | 39% | 58% | 0.2401 |
+| BGE-M3 Hybrid + BGE-reranker-base | 22% | 70% | 84% | 0.4233 |
+
+BGE-M3 Dense 和混合重排的本机 CPU 中位检索时间分别约为 0.07 秒和 5.43 秒。两者体现检索质量与延迟的取舍。
+
+### 长对话记忆与成本
+
+在六组 16 轮长对话的已保存状态上，对每个策略的 18 个记忆探针进行离线回放。默认规则记忆的目标来源保留率由 0% 提高至 77.78%，较宽预算策略由 33.33% 提高至 100%。该实验衡量来源指针的提示投影效果，并非长对话问答准确率。
+
+完整口径、对照和限制见 [科研问答评测报告](docs/reference_alignment_20261130.md) 及 [结构化评测数据](docs/benchmark_results/reference_alignment_20261130.json)。
 
 ### 分块与多文献实验
 
@@ -140,9 +199,11 @@ Hybrid 相对 Dense 的 Hit@5 提高 **6.83 个百分点**，论文级配对 boo
 | 全局 / 按论文分配证据 | 3 篇论文的跨文档开发题，10 道有 Gold 的问题 | 目标论文出现率 77.78% / 100%；完整证据 Recall 为 32.50% / 44.17% |
 | Hybrid / Section-Aware | 指定 HMC PDF，7 道章节问题 | Hit@5 为 6/7 / 7/7；MRR@5 为 0.786 / 0.929 |
 
-真实 PDF 评测集包含 **10 篇论文、150 道候选题、205 处证据定位**，按论文划分为 45 道开发题与 105 道预留测试题。开发集已完成 45 次 DeepSeek 回答及来源初审；参考标注与回答审核状态随结果保留，预留测试集未用于报告成绩。
+真实 PDF 评测集包含 10 篇论文、150 道候选题、205 处证据定位，按论文划分为 45 道开发题与 105 道预留测试题。开发集已完成 45 次 DeepSeek 回答及来源初审；参考标注与回答审核状态随结果保留，预留测试集未用于报告成绩。
 
 多文献回答、证据顺序、补检和提示约束另有固定协议与逐题对照，包含改善与退步案例。数据划分、Token 用量、审核口径和结果解释统一见 [评测结果与复现](docs/evaluation.md)。
+
+在独立的 60 道多文献开发题实验中，A/D 两组经 AI 审阅的完全正确率分别为 43.3% 和 70.0%，D 组已报告生成 Token 约为 A 组的 3.15 倍。该实验使用开发集，包含一条补充审阅，不等于人工审核或留出集表现，详见 [多 Agent 评测](docs/multi_agent_accuracy_60_final.md)。
 
 ## 数据存储
 
@@ -150,7 +211,7 @@ SQLite 保存文档、Chunk、任务、会话、消息与引用，本地文件�
 
 网页任务与标题、标签保存在同一数据目录的 `workspace.sqlite3`，备份恢复会同时包含该文件。两种界面共享原有文档和会话，不需要重新上传或复制文献。
 
-新索引写入并通过校验后，再事务性切换活动版本。重启后复用已保存的解析和索引；会话与引用绑定具体版本，文档重建后通过新会话使用新索引。数据维护命令见 [使用指南](docs/user_guide.md#数据管理与备份)。
+新工作区仅初始化空目录与数据库，不预置论文；已有工作区则恢复原文、索引和会话。新索引写入并通过校验后，再事务性切换活动版本。会话支持在连续问答中调整论文范围，历史引用保持原始索引版本；同一篇文档重建索引后通过新会话使用新版本。数据维护命令见 [使用指南](docs/user_guide.md#数据管理与备份)。
 
 ## 功能截图
 
@@ -174,7 +235,9 @@ SQLite 保存文档、Chunk、任务、会话、消息与引用，本地文件�
 .\.venv\Scripts\python.exe scripts/run_qasper_benchmark.py --split test --threads 8
 ```
 
-自动化测试使用固定样本与 Mock，覆盖文档解析、分块、存储、检索融合、Agent Loop、工具消息配对、引用和会话恢复。有本地冻结数据或模型缓存的集成检查按条件运行。
+自动化测试使用固定样本与 Mock，覆盖文档解析、分块、存储、检索融合、Agent Loop、工具消息配对、引用和会话恢复。有本地冻结数据或模型缓存的集成检查按条件运行。本地完整回归通过 748 项测试。
+
+检索配置、自动路由和选择性记忆另有离线功能验证：固定跨文献问答样例的完整 Agent 路径与逐篇取证工作流分别使用 7 次和 2 次模型调用；构造的 16 轮历史样例经相关性选择后保留 3 轮，历史序列化字节数由 16,011 降至 416。上述结果仅验证调度和压缩行为，不代表真实模型准确率或实际计费 Token 降幅。
 
 [完整流程检查](scripts/acceptance_workflow.py) 验证四种文档入库、跨进程历史恢复、引用导出、备份和索引失效；默认使用固定响应，显式添加 `--live` 才调用生成模型。复现各组检索和回答实验的命令见 [评测文档](docs/evaluation.md)。
 
@@ -201,26 +264,3 @@ docs/                     # 使用指南、架构与评测说明
 ```
 
 第三方代码来源与授权说明见 [代码致谢](THIRD_PARTY_NOTICES.md)。
-
-
-## Multi-agent research collaboration
-
-The Web workspace and Streamlit research chat now offer auto, single and multi-agent modes. Cross-paper comparison uses a coordinator, independently scoped paper workers, global citations and bounded evidence verification. See [implementation and usage](docs/multi_agent.md).
-
-Run the paid live smoke comparison with `.venv\Scripts\python.exe scripts/evaluate_multi_agent.py --live --demo`. Offline tests use scripted model responses. The original 48 outcomes and corrected A rerun are complete. See the [validated comparison and budget caveats](docs/multi_agent_validated_comparison.md).
-
-
-### Research memory and durable harness
-
-Structured evidence-backed memory, bounded role context projection, one scoped evidence-gap retrieval, explicit cross-process checkpoint resume, and the A/B/C/D evaluation/replay harness are now connected to the existing service. Memory and resume controls are available in both interfaces. See [implementation, limits, and commands](docs/research_memory_harness.md).
-
-Current related full regression checks: 323 passed in the restored local environment, including previously skipped Streamlit startup checks. Corrected A and the original B/C/D are audited across matching questions, models and indexes. Raw evidence recall is 56.7% / 39.2% / 39.2% / 49.2%; semantic correctness awaits human review. Four A inputs exceeded the declared chunk cap; offline first-five trimming preserves recall, and future controlled runs enforce the cap. See [validated comparison and limitations](docs/multi_agent_validated_comparison.md).
-
-Worker searches now prioritize their assigned subquestion, and final evidence uses query-aware whole-chunk selection. A post-hoc local replay of the existing 12-case development cache (10 gold-eligible) raises retrieval recall from 49.2% to 69.2%, with zero generation calls and the same evidence budget. This is not a new live answer score. See [changes, offline ablations and bounded live follow-up](docs/multi_agent_evidence_optimization.md).
-
-The four-case A/C/D live follow-up is complete. The subsequent 60-question development run has completed all 120 A/D answer reviews: 119 original API judgments plus one explicitly attributed AI source supplement for a truncated review. Provisional AI full-correct rates are 43.3%/70.0%; the 59-pair API-only comparison is 44.1%/71.2%. D uses about 3.15 times the reported generation tokens. Reserved test papers remain untouched and human accuracy stays unmeasured. See the [final 60-question report, provenance and limits](docs/multi_agent_accuracy_60_final.md).
-
-
-### 回答质量、重排序与长对话评测
-
-网页和 Streamlit 科研对话已接入多 Agent 逐项核验、问题完整性检查及有依据的部分回答；Cross-Encoder 可在模型设置中开启，使用固定版本的本地缓存，不可用时明确回退。新增实际拒答审计、同证据 Token 对照和 16 轮对话记忆实验，均默认只准备数据。远程模型验收当前因连接错误未取得有效响应，未报告新的正确率或 Token 改善成绩。实现、评测命令与已知边界见 [前六项迁移说明](docs/quality_upgrade.md)。

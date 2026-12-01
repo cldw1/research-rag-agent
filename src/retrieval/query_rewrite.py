@@ -49,9 +49,12 @@ QUESTION_WORDS = {'What', 'Which', 'How', 'Why', 'When', 'Where', 'Does', 'Do', 
                   'Could', 'Please', 'Explain', 'Describe', 'Compare', 'Tell', 'For', 'In', 'The'}
 
 
-def needs_history(question):
+def needs_history(question, *, adaptive=False):
     if NEW_TOPIC.search(question):
         return False
+    if adaptive and re.search(r"上一轮|前几轮|刚才|上面提到|之前的回答|前面的回答|为什么(?:会)?这样|"
+                              r"\b(?:earlier answer|last turn|why is that|what did we say)\b", question, re.I):
+        return True
     # Explicit recollection requests may contain a full paper title, but still
     # depend on the earlier discussion rather than being a fresh paper query.
     if re.search(r'\u56de\u987e|\u5148\u524d|\u5f53\u65f6|\u4e0a\u6b21|\u6700\u521d|\u6b64\u524d\u8ba8\u8bba|\u4e4b\u524d\u8ba8\u8bba|'
@@ -106,11 +109,12 @@ def prepare_rewrite(question, history, retriever, config, policy, memory=None):
             "history_turns": 0, "model_attempts": 0}
     if not policy.enabled:
         return None, {**meta, "reason": "disabled"}
+    adaptive = (memory is not None and memory.policy.enabled and memory.policy.selection == 'semantic-v2')
     memory_available = bool(memory is not None and memory.policy.enabled and memory.state['questions'])
-    contextual = (bool(history) or memory_available) and needs_history(question)
+    contextual = (bool(history) or memory_available) and needs_history(question, adaptive=adaptive)
     translate = policy.translate_english_corpus and bool(CJK.search(question)) and is_english_corpus(retriever)
     if not contextual and not translate:
-        return None, {**meta, "reason": "no_history" if needs_history(question) else "standalone"}
+        return None, {**meta, "reason": "no_history" if needs_history(question, adaptive=adaptive) else "standalone"}
     if len(question) > policy.max_query_chars:
         return None, {**meta, "reason": "query_too_long"}
     recent = []
@@ -120,8 +124,12 @@ def prepare_rewrite(question, history, retriever, config, policy, memory=None):
             if (len(turn) < 2 or turn[0].get("role") != "user" or turn[-1].get("role") != "assistant"
                     or turn[-1].get("tool_calls")):
                 continue
-            recent.append({"question": str(turn[0].get("content") or "")[:1200],
-                           "answer": str(turn[-1].get("content") or "")[:600]})
+            # The adaptive history is already bounded in whole paragraphs/turns.
+            # Do not cut a question's negation or numerical qualifier a second time.
+            prompt_question = str(turn[0].get("content") or "")
+            prompt_answer = str(turn[-1].get("content") or "")
+            recent.append({"question": prompt_question if adaptive else prompt_question[:1200],
+                           "answer": prompt_answer if adaptive else prompt_answer[:600]})
     budget = min(policy.input_budget, config.context_window - config.max_output_tokens - config.safety_margin)
     counter = ByteTokenEstimator()
     base = [{'role':'system','content':INSTRUCTION}, {'role':'user','content':'INPUT DATA:\n'+json.dumps({
@@ -133,7 +141,14 @@ def prepare_rewrite(question, history, retriever, config, policy, memory=None):
         data = {"question": question, "recent_conversation": recent,
                 "english_lexical_required": translate, "max_query_chars": policy.max_query_chars}
         if memory_view:
-            data['research_memory'] = memory_view
+            if adaptive:
+                # Recompute against the final retained dialog on each budget
+                # iteration; a dropped turn must not erase its memory entry.
+                included = {r['question'] for r in recent}
+                data['research_memory'] = {**memory_view, 'recent_user_questions': [
+                    q for q in memory_view.get('recent_user_questions', []) if q not in included]}
+            else:
+                data['research_memory'] = memory_view
         messages = [{"role": "system", "content": INSTRUCTION},
                     {"role": "user", "content": "INPUT DATA:\n" + json.dumps(data, ensure_ascii=False)}]
         estimate = counter.count(messages)

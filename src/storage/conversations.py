@@ -148,6 +148,45 @@ class ConversationStore:
             item = self._guard(session, conversation_id)
             item.title, item.updated_at = title, timestamp()
 
+    def update_documents(self, conversation_id, document_ids):
+        """Change the next-turn scope without rewriting saved turns or citations."""
+        if (not isinstance(document_ids, list) or not document_ids
+                or any(not isinstance(did, str) or not did for did in document_ids)
+                or len(set(document_ids)) != len(document_ids)):
+            raise StorageError('invalid_document_selection', '请至少选择一篇不同的已索引文献')
+        with write_session(self.engine) as session:
+            if session.scalar(select(SchemaVersion.version)) < 3:
+                raise StorageError('schema_upgrade_required', '请先备份并启用多文档会话存储')
+            item = self._guard(session, conversation_id)
+            if item.active_turn_id:
+                turn = session.get(ConversationTurn, item.active_turn_id)
+                if turn and turn.status == 'running':
+                    raise StorageError('conversation_busy', '请等待当前回答完成后再调整论文')
+            old = dict(self._bindings(session, item))
+            historical = {row.source['paper_id']: row.index_id for row in session.scalars(
+                select(CitationRecord).where(CitationRecord.conversation_id == conversation_id))}
+            selected = []
+            for did in document_ids:
+                document = self.documents._require_document(session, did)
+                iid = document.active_index_id
+                index = session.get(IndexVersion, iid) if iid else None
+                if not index or index.document_id != did:
+                    raise StorageError('not_indexed', '请先为所选文献建立索引')
+                if (did in old and old[did] != iid) or (did in historical and historical[did] != iid):
+                    raise StorageError('conversation_index_changed', '该文献索引版本已更新，请使用新会话；历史引用保留原版本')
+                selected.append((did, iid))
+            if selected == list(old.items()):
+                return self._details(session, item)
+            for row in session.scalars(select(ConversationDocument).where(ConversationDocument.conversation_id == item.id)):
+                session.delete(row)
+            session.flush()
+            item.document_id, item.index_id = selected[0]
+            item.updated_at = timestamp()
+            session.add_all(ConversationDocument(conversation_id=item.id, document_id=did,
+                index_id=iid, position=i) for i, (did, iid) in enumerate(selected))
+            session.flush()
+            return self._details(session, item)
+
     def delete(self, conversation_id):
         with write_session(self.engine) as session:
             item = self._guard(session, conversation_id)
@@ -158,7 +197,7 @@ class ConversationStore:
                     turn.status, turn.error_code, turn.updated_at = "cancelled", "conversation_deleted", timestamp()
                 item.active_turn_id = None
 
-    def begin(self, conversation_id, question, config, request_id):
+    def begin(self, conversation_id, question, config, request_id, *, expected_bindings=None):
         if not isinstance(config, ModelConfig):
             raise StorageError("invalid_model_config", "模型配置必须使用不含凭据的标准结构")
         settings = ModelConfig.to_dict(config)
@@ -168,6 +207,8 @@ class ConversationStore:
             raise StorageError("invalid_request_id", "请求 ID 无效")
         with write_session(self.engine) as session:
             conversation = self._guard(session, conversation_id, require_active=True)
+            if expected_bindings is not None and dict(self._bindings(session, conversation)) != expected_bindings:
+                raise StorageError('retriever_scope_mismatch', '会话文献已调整，请重新提交问题')
             previous = session.scalar(select(ConversationTurn).where(
                 ConversationTurn.conversation_id == conversation_id, ConversationTurn.request_id == request_id))
             if previous:
@@ -242,9 +283,17 @@ class ConversationStore:
                     or set(messages[0]) - {"role", "content", "reference_context"}
                     or ("reference_context" in messages[0] and not isinstance(messages[0]["reference_context"], str))):
                 raise StorageError("invalid_history", "回合用户消息与原始问题不一致")
-            # Validate every registry source against the selected immutable index.
+            # New sources must belong to this turn's scope. Historical registry
+            # entries retain their original identity even after a scope change.
             bindings = dict(self._bindings(session, conversation))
             for source in result["registered_sources"]:
+                number = int(source['citation'])
+                existing = session.get(CitationRecord, (conversation_id, number))
+                if existing is not None:
+                    if (existing.chunk_id != source['chunk_id'] or existing.source['paper_id'] != source['paper_id']
+                            or source.get('persistent_index_id', existing.index_id) != existing.index_id):
+                        raise StorageError('citation_conflict', '已分配的引用编号不能指向其他来源')
+                    continue
                 index_id = bindings.get(source["paper_id"])
                 if index_id is None or source.get("persistent_index_id", index_id) != index_id:
                     raise StorageError("citation_scope_violation", "引用不属于会话绑定的文档索引")
@@ -252,16 +301,11 @@ class ConversationStore:
                     ChunkRecord.index_id == index_id, ChunkRecord.chunk_id == source["chunk_id"]))
                 if chunk is None:
                     raise StorageError("citation_scope_violation", "引用不属于会话绑定的文档索引")
-                number = int(source["citation"])
-                existing = session.get(CitationRecord, (conversation_id, number))
-                if existing and (existing.chunk_id != source["chunk_id"] or existing.index_id != index_id):
-                    raise StorageError("citation_conflict", "已分配的引用编号不能指向其他来源")
-                if existing is None:
-                    snapshot = {**source, "text": chunk.data["text"], "page_number": chunk.data.get("page_number"),
-                                "source_metadata": chunk.data.get("source_metadata", {}),
-                                "persistent_index_id": index_id}
-                    session.add(CitationRecord(conversation_id=conversation_id, number=number,
-                        index_id=index_id, chunk_id=source["chunk_id"], source=snapshot))
+                snapshot = {**source, "text": chunk.data["text"], "page_number": chunk.data.get("page_number"),
+                            "source_metadata": chunk.data.get("source_metadata", {}),
+                            "persistent_index_id": index_id}
+                session.add(CitationRecord(conversation_id=conversation_id, number=number,
+                    index_id=index_id, chunk_id=source["chunk_id"], source=snapshot))
             session.add_all(MessageRecord(turn_id=turn_id, position=i, role=message["role"], data=message)
                             for i, message in enumerate(messages) if i)
             turn.result, turn.status, turn.updated_at = result, "completed", timestamp()
@@ -305,7 +349,7 @@ class ConversationStore:
         sources = {item["citation"]: item for item in self.sources(conversation_id)}
         filenames = {item['document_id']:item['filename'] for item in details['documents']}
         parts = [f"# {details['title']}"]
-        parts.append("文档范围：" + "、".join(item["filename"] for item in details["documents"]))
+        parts.append("当前文档范围：" + "、".join(item["filename"] for item in details["documents"]))
         for turn in self.history(conversation_id):
             parts.append("## 用户\n\n" + turn["question"])
             if turn["status"] != "completed":
@@ -318,6 +362,8 @@ class ConversationStore:
                 mode=settings['multi_document_order']
                 parts.append('本轮多文档设置：'+EVIDENCE_ORDERS.get(mode,mode))
             for number in turn["result"]["cited_numbers"]:
+                if number in turn['result'].get('invalid_citations', []):
+                    continue
                 source = sources.get(number)
                 if source:
                     location = source_location_label(source)

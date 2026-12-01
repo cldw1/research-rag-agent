@@ -49,13 +49,58 @@ def workspace(tmp_path,monkeypatch):
 def test_boot_does_not_load_models_and_renders_own_brand(workspace):
     r,w,c,loader=workspace
     response=c.get('/')
-    assert response.status_code==200 and 'Research RAG Agent' in response.text
-    assert 'PaperAgent' not in response.text
+    assert response.status_code==200 and 'ScholarLens' in response.text
+    assert '<title>ScholarLens · 论文工作台</title>' in response.text
     assert 'Content-Security-Policy' in response.headers
     assert c.get('/api/status').json()['indexed_count']==1
     assert c.get('/api/papers').json()[0]['filename']=='paper.md'
     assert c.get('/api/sessions').status_code==200
     loader.assert_not_called()
+
+
+def test_fresh_workspace_does_not_import_documents_or_create_sessions(tmp_path):
+    loader = Mock(side_effect=AssertionError('Startup must not load embeddings'))
+    app = create_app(tmp_path / 'empty-workspace', embedding_loader=loader)
+    with TestClient(app) as client:
+        assert client.get('/api/status').json()['paper_count'] == 0
+        assert client.get('/api/status').json()['indexed_count'] == 0
+        assert client.get('/api/papers').json() == []
+        assert client.get('/api/sessions').json() == []
+        assert '<details class="scope-picker">' in client.get('/').text
+        loader.assert_not_called()
+
+
+def test_library_keeps_document_count_and_hides_index_controls(workspace):
+    _, _, client, _ = workspace
+    page = client.get('/').text
+    library = page.split('<section id="library-view"', 1)[1].split('</section>', 1)[0]
+    advanced = page.split('<dialog id="library-tools-dialog"', 1)[1].split('</dialog>', 1)[0]
+    assert 'id="library-total"' in library
+    assert 'id="open-library-tools"' in library
+    assert 'id="prepare-selected"' in library
+    assert 'id="library-stats"' not in page
+    for control in ('rebuild', 'index-selected', 'search-form', 'parse-backend'):
+        assert f'id="{control}"' not in library
+        assert f'id="{control}"' in advanced
+    assert client.get('/api/status').json()['paper_count'] == 1
+
+
+def test_chat_has_context_menu_and_no_top_level_metrics(workspace):
+    _, _, client, _ = workspace
+    page = client.get('/').text
+    assert 'id="session-metrics"' not in page
+    assert 'id="session-context-menu"' in page
+    assert 'id="context-delete-session"' in page
+    assert 'id="context-export-session"' in page
+    assert 'id="export-session"' not in page
+    assert 'id="action-dialog"' in page
+    script = client.get('/assets/app.js').text
+    assert 'dialog.showModal()' in script
+    assert "prompt(" not in script and "!confirm(" not in script
+    assert "el('button','session-more')" in script
+    assert '确认新建研究会话？' in script
+    assert "el('details','turn-details')" in script
+    assert "setTimeout(()=>notify(), 5000)" in script
 
 
 def test_foreign_origin_and_missing_workspace_header_cannot_write(workspace):
@@ -148,6 +193,78 @@ def test_background_chat_uses_existing_agent_and_keeps_history_on_regeneration(w
     assert all(t['result']['references'][0]['number']==1 for t in turns)
     assert c.get(f'/api/sessions/{cid}/references/1').status_code==200
     assert loader.call_count==1
+
+
+def test_auto_route_clarifies_missing_documents_without_loading_retrieval(workspace):
+    r,w,c,loader=workspace
+    c.post('/api/settings',headers=HEADERS,json={'stream':False,'agent_mode':'auto'})
+    cid=c.post('/api/sessions',headers=HEADERS,json={'document_ids':[r.document.document_id]}).json()['id']
+    response=c.post(f'/api/sessions/{cid}/messages',headers=HEADERS,json={'question':'比较两篇论文'})
+    assert response.status_code==202
+    assert wait_for(c,response.json()['id'])['status']=='completed'
+    result=c.get('/api/sessions/'+cid).json()['turns'][-1]['result']
+    assert result['usage']['call_count']==0
+    assert result['references']==[]
+    assert result['trace']['stages'][0]['name']=='意图识别与任务路由'
+    loader.assert_not_called()
+
+
+def test_change_session_documents_preserves_turns_and_old_citations(workspace):
+    from src.chat_service import ResearchChatService
+    from src.llm.provider import Completion, ToolCall
+    from tests.chat_helpers import FakeProvider
+    from src.ingestion.structured_chunker import ChunkConfig
+    import json
+    r,w,c,_=workspace
+    first_id=r.document.document_id
+    second=r.store.ingest(b'# Methods\n\nControl group measures experiment accuracy.', 'second.md').document
+    r.store.build_index(second.document_id,r.model,r.profile,r.counter,ChunkConfig(strategy='structure'))
+    second_id=second.document_id
+    service=ResearchChatService(r.conversations)
+    cid=r.conversations.create(first_id,r.config)
+    service.ask(cid,'Explain momentum.',tool_answer(r),r.retriever,'first')
+    original=r.conversations.history(cid)
+    original_ref=c.get(f'/api/sessions/{cid}/references/1').json()
+    response=c.patch(f'/api/sessions/{cid}/documents',headers=HEADERS,json={'document_ids':[first_id,second_id]})
+    assert response.status_code==200 and response.json()['id']==cid
+    assert len(response.json()['documents'])==2
+    assert r.conversations.history(cid)==original
+    retriever=r.store.load_scoped_retriever([first_id,second_id],r.model,r.profile)
+    # Retrieve both scopes, then identify the actual newly allocated reference.
+    model=FakeProvider(r.config,[Completion(tool_calls=(ToolCall('compare','search_research_paper',json.dumps({'paper_id':retriever.paper_id,'question':'momentum experiment'})),)),Completion('Comparison [1].')])
+    result=service.ask(cid,'Compare methods.',model,retriever,'compare')
+    assert set(result['evidence_document_ids'])=={first_id,second_id}
+    comparison_sources=r.conversations.sources(cid)
+    second_number=next(s['citation'] for s in comparison_sources if s['paper_id']==second_id)
+    assert second_number>1
+    response=c.patch(f'/api/sessions/{cid}/documents',headers=HEADERS,json={'document_ids':[second_id]})
+    assert response.status_code==200
+    assert r.conversations.history(cid)[0]==original[0]
+    assert c.get(f'/api/sessions/{cid}/references/1').json()==original_ref
+    single=r.store.load_retriever(second_id,r.model,r.profile)
+    model=FakeProvider(r.config,[Completion(tool_calls=(ToolCall('second','search_research_paper',json.dumps({'paper_id':second_id,'question':'experiment'})),)),Completion(f'Control group [{second_number}]. Historical reference [1].')])
+    result=service.ask(cid,'Explain experiment.',model,single,'second')
+    assert result['invalid_citations']==[1]
+    assert [s['citation'] for s in result['cited_sources']]==[second_number]
+    assert len(r.conversations.history(cid))==3
+    assert r.conversations.sources(cid)[:len(comparison_sources)]==comparison_sources
+    assert all(s['paper_id']==second_id for s in r.conversations.sources(cid)[len(comparison_sources):])
+    assert [ref['number'] for ref in c.get(f'/api/sessions/{cid}').json()['turns'][-1]['result']['references']]==[second_number]
+    assert c.get(f'/api/sessions/{cid}/references/1').json()==original_ref
+    assert c.get(f'/api/sessions/{cid}/export').status_code==200
+    assert len(c.get('/api/sessions').json())==1
+
+
+def test_change_session_documents_rejects_pending_turn_and_invalid_selection(workspace):
+    r,w,c,_=workspace
+    did=r.document.document_id
+    cid=r.conversations.create(did,r.config)
+    path=f'/api/sessions/{cid}/documents'
+    assert c.patch(path,headers=HEADERS,json={'document_ids':[]}).status_code==409
+    turn,_=r.conversations.begin(cid,'question',r.config,'running')
+    assert c.patch(path,headers=HEADERS,json={'document_ids':[did]}).status_code==409
+    r.conversations.cancel(cid,turn)
+    assert c.patch(path,headers=HEADERS,json={'document_ids':[did]}).status_code==200
 
 
 def test_backups_include_annotations_and_recover_only_pending_web_jobs(workspace,tmp_path):

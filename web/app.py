@@ -85,7 +85,7 @@ def create_app(root=None, *, embedding_loader=None, provider_factory=None):
     async def status(request):
         papers=workspace.papers()
         settings=workspace.settings(request.state.browser)
-        indexed=sum(p['indexed'] for p in papers)
+        indexed=sum(p['index_compatible'] for p in papers)
         return JSONResponse({'model':settings['config'].model,'api_key_ready':bool(settings['key']),
             'paper_count':len(papers),'indexed_count':indexed,'chunk_count':sum(p['chunk_count'] for p in papers),
             'corpus_status':'ready' if indexed else 'missing','schema_version':catalog_version(workspace.documents.engine)})
@@ -100,9 +100,9 @@ def create_app(root=None, *, embedding_loader=None, provider_factory=None):
         data=await body(request)
         ids=data.get('document_ids')
         if data.get('all_documents') is True:
-            ids=[p['id'] for p in workspace.papers() if p['indexed']]
+            ids=[p['id'] for p in workspace.papers() if p['index_compatible']]
         if not ids:raise ValueError('请先选择已建立索引的文献')
-        workspace.selected(ids,indexed=True)
+        workspace.require_retrieval_scope(ids)
         cid=workspace.conversations.create(ids,workspace.settings(request.state.browser)['config'],title=data.get('title','新会话'))
         return JSONResponse(workspace.conversations.details(cid),status_code=201)
 
@@ -120,9 +120,22 @@ def create_app(root=None, *, embedding_loader=None, provider_factory=None):
         return Response(workspace.conversations.export_markdown(request.path_params['cid']),media_type='text/markdown',
                         headers={'Content-Disposition':'attachment; filename="research_conversation.md"'})
 
+    async def session_documents(request):
+        cid=request.path_params['cid']
+        data=await body(request)
+        ids=data.get('document_ids')
+        if data.get('all_documents') is True:
+            ids=[p['id'] for p in workspace.papers() if p['index_compatible']]
+        with workspace.lock:
+            if active_jobs(cid):
+                return JSONResponse({'detail':'请先停止或等待当前生成完成。'},status_code=409)
+            workspace.require_retrieval_scope(ids)
+            return JSONResponse(workspace.conversations.update_documents(cid,ids))
+
     async def message(request):
         cid=request.path_params['cid']
-        workspace.conversations.details(cid,require_active=True)
+        details=workspace.conversations.details(cid,require_active=True)
+        workspace.require_retrieval_scope([d['document_id'] for d in details['documents']])
         data=await body(request)
         question=data.get('question')
         if not isinstance(question,str) or not question.strip() or len(question)>8000:raise ValueError('请输入 1–8000 字符的问题')
@@ -219,11 +232,14 @@ def create_app(root=None, *, embedding_loader=None, provider_factory=None):
 
     async def index(request):
         data=await body(request)
-        ids=data.get('document_ids') or [p['id'] for p in workspace.papers() if not p['indexed'] and p['parse_id']]
+        ids=data.get('document_ids')
+        if ids is None:
+            ids=[p['id'] for p in workspace.papers() if not p['index_compatible'] and p['parse_id']]
         workspace.selected(ids)
         config=data.get('chunk_config',{});ChunkConfig(**config)
         if not isinstance(data.get('force',False),bool):raise ValueError('重建开关无效')
-        return JSONResponse(workspace.submit('index',{'document_ids':ids,'chunk_config':config,'force':data.get('force',False)}),status_code=202)
+        return JSONResponse(workspace.submit('index',{'document_ids':ids,'chunk_config':config,'force':data.get('force',False),
+                             'retrieval':workspace.retrieval_profile.to_dict()}),status_code=202)
 
     async def reader(request):
         q=request.query_params
@@ -248,8 +264,9 @@ def create_app(root=None, *, embedding_loader=None, provider_factory=None):
         if method not in ('hybrid','bm25','dense'):raise ValueError('检索方法无效')
         extra={'lexical_query':data['lexical_query']} if data.get('lexical_query') else {}
         def retrieve():
+            from src.retrieval.session import RetrievalSession
             retriever=workspace.retriever(ids)
-            result=retriever.search(query,retriever.paper_id,top_k=top,method=method,**extra)
+            result=RetrievalSession(retriever).search(query,retriever.paper_id,top_k=top,method=method,**extra)
             retriever.get_paper_data(retriever.paper_id)  # Recheck concurrent deletion/rebuild.
             return result
         rows=await run_in_threadpool(retrieve)
@@ -269,6 +286,7 @@ def create_app(root=None, *, embedding_loader=None, provider_factory=None):
     routes=[Route('/',home),Route('/api/status',status),Route('/api/settings',settings,methods=['GET','POST']),
         Route('/api/sessions',sessions,methods=['GET','POST']),Route('/api/sessions/{cid}',session,methods=['GET','PATCH','DELETE']),
         Route('/api/sessions/{cid}/export',export),Route('/api/sessions/{cid}/messages',message,methods=['POST']),
+        Route('/api/sessions/{cid}/documents',session_documents,methods=['PATCH']),
         Route('/api/sessions/{cid}/references/{number:int}',reference),Route('/api/jobs/{jid}',job),
         Route('/api/jobs/{jid}/events',events),Route('/api/jobs/{jid}/stop',stop,methods=['POST']),
         Route('/api/library/jobs',jobs),Route('/api/library/index',index,methods=['POST']),

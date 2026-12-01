@@ -316,7 +316,7 @@ if question:
                 from src.agent.multi_runtime import MultiAgentPolicy
                 from src.retrieval.cross_encoder import RerankPolicy
                 return service.ask(cid, prompt, llm, source, request, cancellation=token, on_event=callback,
-                                   memory_policy=MemoryPolicy(enabled=use_memory),
+                                   memory_policy=MemoryPolicy(enabled=use_memory, selection='semantic-v2'),
                                     multi_agent_policy=MultiAgentPolicy(verification_mode="claims-v1" if use_audit else "legacy"),
                                     rerank_policy=RerankPolicy(enabled=use_rerank),
                                    resume_run_id=resume_id, retry_unknown=retry_unconfirmed,

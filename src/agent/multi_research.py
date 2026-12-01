@@ -141,6 +141,10 @@ class MultiResearchAgent(ResearchAgent):
                 from src.agent.paper_search_tool import PaperSearchTool
                 member = self.retriever.document_retrievers[task['document_id']]
                 session = RetrievalSession(member)
+                # Preserve the rewrite's request-local BM25 translation in each
+                # scoped worker; dense search still uses the original query.
+                if question == self.retrieval_question:
+                    session.set_lexical_query(question, self.query_rewrite.get('sparse_query_en'))
                 tool = PaperSearchTool(session)
                 with RETRIEVAL_LOCK:
                     payload = tool.run(question, task['document_id'])

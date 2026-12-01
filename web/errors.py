@@ -1,6 +1,8 @@
 """Public error messages from internal codes, never SDK exception text."""
 
 MESSAGES = {
+    'embedding_unavailable': '检索模型未就绪，请检查本地模型缓存及运行设备，或先执行模型准备脚本。',
+    'model_mismatch': '所选论文的索引与检索模型不匹配，请在论文库重建索引或切回原模型。',
     'context_budget_exceeded': '本轮输入超过上下文预算，请减少问答文献范围，或在模型与检索设置中增加上下文预算。',
     'model_connection': '无法连接模型服务，请检查网络、代理和模型服务地址后重试。',
     'model_timeout': '模型请求超时，请稍后重试，或缩小本轮问题范围。',

@@ -25,24 +25,29 @@ class RerankPolicy:
     candidate_k: int = 30
     retrieval_weight: float = .5
     fallback: bool = True
+    device: str = 'cpu'
 
     def __post_init__(self):
         if (type(self.enabled) is not bool or type(self.fallback) is not bool
                 or type(self.candidate_k) is not int or not 10 <= self.candidate_k <= 64
                 or type(self.retrieval_weight) not in (int, float)
                 or not 0 <= self.retrieval_weight <= 1
-                or self.model_name not in ('cross-encoder/ms-marco-MiniLM-L6-v2', 'BAAI/bge-reranker-base')):
+                or self.model_name not in ('cross-encoder/ms-marco-MiniLM-L6-v2', 'BAAI/bge-reranker-base')
+                or self.device not in ('cpu','cuda')):
             raise ValueError('Invalid reranking policy')
 
 
 def cached_scorer(policy):
     with _LOCK:
-        if policy.model_name not in _MODELS:
+        key = (policy.model_name, policy.device)
+        if key not in _MODELS:
             from sentence_transformers import CrossEncoder
             cache = Path(__file__).resolve().parents[2] / 'models' / 'reranker_cache'
-            _MODELS[policy.model_name] = CrossEncoder(policy.model_name, device='cpu', max_length=512,
+            _MODELS[key] = CrossEncoder(policy.model_name, device=policy.device, max_length=512,
                 revision=MODEL_REVISIONS[policy.model_name], cache_folder=str(cache), local_files_only=True)
-        return _MODELS[policy.model_name]
+            while len(_MODELS)>1:
+                _MODELS.pop(next(iter(_MODELS)))
+        return _MODELS[key]
 
 
 class RerankedRetriever:

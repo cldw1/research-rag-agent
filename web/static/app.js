@@ -4,7 +4,8 @@ let sessionId = localStorage.getItem('research-rag-session');
 let papers = [];
 let selectedIds = new Set();
 let bulkIds = new Set();
-let selectionInitialized = false;
+let indexSubmitting = false;
+let libraryJobsBusy = false;
 let currentSessionDocuments = [];
 let currentSessionSources = [];
 let scopeSessionId = null;
@@ -20,7 +21,13 @@ let readerPaper = null;
 let selectedPassage = '';
 let readerRequest = 0;
 let changingSession = true;
+let changingScope = false;
 let conversationRequest = 0;
+let noticeTimer = null;
+let lastPollError = '';
+let contextSession = null;
+let contextTrigger = null;
+let draftSessionConfirmed = false;
 const liveStreams = new Map();
 const liveSnapshots = new Map();
 const welcome = $('conversation').innerHTML;
@@ -46,8 +53,40 @@ function icon(name) {
   return svg;
 }
 function notify(message = '') {
+  clearTimeout(noticeTimer);
   $('notice').textContent = message;
   $('notice').hidden = !message;
+  if (message) noticeTimer=setTimeout(()=>notify(), 5000);
+}
+function askAction({title, message, value, confirmText='确定', danger=false}) {
+  const dialog=$('action-dialog'), input=$('action-dialog-input');
+  if(dialog.open)return Promise.resolve(null);
+  const rename=typeof value==='string';
+  $('action-dialog-title').textContent=title;
+  $('action-dialog-message').textContent=message;
+  $('action-dialog-field').hidden=!rename;
+  input.disabled=!rename;input.required=rename;input.value=rename?value:'';input.setCustomValidity('');
+  const confirmButton=$('action-dialog-confirm');
+  confirmButton.textContent=confirmText;confirmButton.classList.toggle('danger-confirm',danger);
+  dialog.returnValue='';
+  return new Promise(resolve=>{
+    dialog.addEventListener('close',()=>resolve(dialog.returnValue==='confirm'?(rename?input.value.trim():true):null),{once:true});
+    dialog.showModal();
+    if(rename){input.focus();input.select();}else $('action-dialog-cancel').focus();
+  });
+}
+$('action-dialog-form').addEventListener('submit',event=>{
+  const input=$('action-dialog-input');
+  if(event.submitter?.value!=='cancel'&&!input.disabled&&!input.value.trim()){
+    event.preventDefault();input.setCustomValidity('请输入会话名称');input.reportValidity();
+  }
+});
+$('action-dialog-input').addEventListener('input',event=>event.target.setCustomValidity(''));
+$('action-dialog-input').addEventListener('keydown',event=>{
+  if(event.key==='Enter'&&!event.isComposing){event.preventDefault();$('action-dialog-form').requestSubmit($('action-dialog-confirm'));}
+});
+function confirmNewSession() {
+  return askAction({title:'新建研究会话',message:'确认新建研究会话？原会话及历史回答会保留。',confirmText:'确认新建'});
 }
 async function api(path, options = {}) {
   const headers = {'X-Research-Workspace': 'workspace', ...options.headers};
@@ -74,29 +113,27 @@ function setView(view) {
   $('show-chat').setAttribute('aria-current', view === 'chat' ? 'page' : 'false');
   $('show-library').setAttribute('aria-current', view === 'library' ? 'page' : 'false');
   $('page-title').textContent = view === 'chat' ? '问答空间' : '论文库';
-  $('delete-session').hidden = view !== 'chat' || !sessionId;
-  $('rename-session').hidden = view !== 'chat' || !sessionId;
-  $('export-session').hidden = view !== 'chat' || !sessionId;
-  document.querySelector('.session-menu').open = false;
+  closeSessionMenu();
   document.querySelector('.scope-picker').open = false;
-  if (view === 'chat' && !sessionId) document.querySelector('.scope-picker').open = true;
   if (window.matchMedia('(max-width: 760px)').matches) setSidebar(true, false);
 }
 async function loadStatus() {
   const value = await api('/api/status');
   $('model-label').textContent = value.model + (value.api_key_ready ? ' · 已配置' : ' · 待配置 Key');
-  $('corpus-status').textContent = value.indexed_count ? value.indexed_count + ' 篇可问答' : '导入文献开始';
-  $('library-stats').replaceChildren(metric('文献总数', String(value.paper_count)),
-    metric('已建立索引', String(value.indexed_count)), metric('已索引片段', String(value.chunk_count)));
-  [...$('library-stats').children].forEach((item, i) => item.append(icon(['library', 'check', 'layers'][i])));
+  $('corpus-status').textContent = value.indexed_count ? value.indexed_count + ' 篇可问答' : value.paper_count ? value.paper_count + ' 篇已导入' : '导入文献开始';
+  $('paper-count').textContent=String(value.paper_count);
+  $('library-total').textContent=value.paper_count+' 篇文献';
+  const compatibility=$('library-compatibility');
+  compatibility.replaceChildren();
+  compatibility.hidden=value.schema_version>=3;
   if (value.schema_version < 3) {
     const button = el('button', 'secondary', '备份并启用多文档会话');
     button.onclick = action(async () => {
-      if (!confirm('先完整备份，再启用会话文档关联。继续？')) return;
+      if (!await askAction({title:'启用多文档会话',message:'先完整备份，再启用会话文档关联。继续？',confirmText:'确认启用'})) return;
       await api('/api/library/enable-chat', {method:'POST', body:JSON.stringify({confirm_backup:true})});
       notify('已备份并启用会话存储。'); await loadStatus();
     });
-    $('library-stats').append(button);
+    compatibility.append(button);
   }
 }
 async function loadSessions() {
@@ -104,16 +141,23 @@ async function loadSessions() {
   if(sessionId&&!sessions.some(item=>item.id===sessionId)){
     closeStreams();sessionId=null;turns=[];chatSignature='';currentSessionDocuments=[];currentSessionSources=[];scopeSessionId=null;
     localStorage.removeItem('research-rag-session');
-    $('conversation').innerHTML=welcome;renderSessionMetrics(null);
+    draftSessionConfirmed=false;
+    $('conversation').innerHTML=welcome;selectedIds.clear();renderScope();
     $('scope-summary').textContent='选择文献，新建科研会话。';updateComposer();
   }
+  closeSessionMenu();
   $('session-list').replaceChildren(...sessions.map((s) => {
-    const item = el('li');
-    const button = el('button', s.id === sessionId ? 'selected' : '');
+    const item = el('li','session-row'+(s.id===sessionId?' selected':''));
+    const button = el('button','session-open');
     button.append(icon('chat'), el('span', 'session-title', s.title));
     button.title = s.title;
     button.onclick = action(() => selectSession(s.id));
-    item.append(button);
+    if(s.id===sessionId)button.setAttribute('aria-current','true');
+    const more=el('button','session-more');more.type='button';more.append(icon('more'));
+    more.title='会话操作';more.setAttribute('aria-label',s.title+'：会话操作');
+    more.setAttribute('aria-haspopup','menu');more.setAttribute('aria-expanded','false');
+    more.onclick=event=>{event.stopPropagation();if(contextTrigger===more){closeSessionMenu(true);return;}const rect=more.getBoundingClientRect();openSessionMenu(s,more,rect.left,rect.bottom+5);};
+    item.append(button,more);
     return item;
   }));
   if (!sessions.length) $('session-list').append(el('li', 'history-empty', '从第一篇文献，开启新的探索。'));
@@ -121,6 +165,7 @@ async function loadSessions() {
 }
 async function selectSession(id) {
   closeStreams();
+  draftSessionConfirmed=false;
   changingSession = true;
   updateComposer();
   sessionId = id;
@@ -129,49 +174,55 @@ async function selectSession(id) {
   turns = [];
   currentSessionDocuments = []; currentSessionSources = [];
   scopeSessionId = null;
-  renderSessionMetrics(null);
+  
   $('question').value = '';
   setView('chat');
   try { await Promise.all([loadConversation(), loadSessions()]); }
   finally { changingSession = false; updateComposer(); }
 }
-async function newSession(ids, allDocuments=false) {
+async function newSession(ids, allDocuments=false, useDraftConfirmation=false) {
   const chosen = Array.isArray(ids) ? ids : [...selectedIds];
   if (!allDocuments&&!chosen.length) {
     setView('chat'); document.querySelector('.scope-picker').open=true;
-    notify('请先在下方选择论文；还没有可问答论文时，可先导入并建立索引。'); return;
+    notify('请先在下方选择论文；还没有可问答论文时，可先导入并建立索引。'); return false;
   }
+  if (!(useDraftConfirmation && !sessionId && draftSessionConfirmed) && !await confirmNewSession()) return false;
   const draft = $('question').value;
   changingSession = true; updateComposer();
   try {
     const session = await api('/api/sessions', {method:'POST', body:JSON.stringify(allDocuments?{all_documents:true}:{document_ids:chosen})});
-    await selectSession(session.id); $('question').value=draft;
+    await selectSession(session.id); $('question').value=draft;return true;
   } finally { changingSession=false; updateComposer(); if (sessionId) $('question').focus(); }
 }
 function updateComposer() {
-  const busy = changingSession || submitting || turns.some(pending);
-  const hasScope = sessionId ? currentSessionDocuments.length>0 : selectedIds.size>0;
+  const busy = changingSession || changingScope || submitting || turns.some(pending);
+  const scopeIds=sessionId?currentSessionDocuments:[...selectedIds];
+  const staleScope=scopeIds.some(id=>{const p=papers.find(p=>p.id===id);return p&&!p.index_compatible;}) || (sessionId&&currentSessionSources.some(d=>{const p=papers.find(p=>p.id===d.document_id);return p&&p.index_id!==d.index_id;}));
+  const hasScope = scopeIds.length>0&&!staleScope;
   $('send').disabled = busy || !hasScope;
   $('question').disabled = busy;
   $('online-enabled').disabled = true;
   $('stop-generation').hidden = !turns.some(t=>pending(t)&&!t.external);
-  $('composer-hint').textContent = changingSession ? '正在打开会话…' : busy ? '正在处理本轮问题，完成后可继续追问。' : !hasScope ? '先选择论文，再发送问题' : 'Enter 发送 · Shift + Enter 换行';
+  $('composer-hint').textContent = changingSession ? '正在打开会话…' : busy ? '正在处理本轮问题，完成后可继续追问。' : staleScope ? '索引已变化，请重建或新建会话' : !hasScope ? '先选择论文，再发送问题' : 'Enter 发送 · Shift + Enter 换行';
   $('create-scoped-session').disabled = busy || !selectedIds.size;
-  $('chat-library').disabled = busy || !papers.some(p=>p.indexed&&!p.deleted_at);
-  $('new-session').disabled = changingSession || submitting;
+  $('new-scoped-session').hidden = !sessionId;
+  $('new-scoped-session').disabled = busy || !selectedIds.size;
+  $('chat-library').disabled = busy || !papers.some(p=>p.index_compatible&&!p.deleted_at);
+  $('new-session').disabled = changingSession || changingScope || submitting;
   for (const input of $('scope-documents').querySelectorAll('input')) input.disabled=busy;
   document.querySelector('.chat-view').classList.toggle('start-view', !turns.length);
   updateSourceSummary();
 }
 
 async function startNewSession() {
-  if (changingSession || submitting) return;
+  if (changingSession || changingScope || submitting) return;
+  if (!await confirmNewSession()) return;
   closeStreams(); sessionId=null; turns=[]; chatSignature='';
+  draftSessionConfirmed=true;
   currentSessionDocuments=[]; currentSessionSources=[]; scopeSessionId=null; selectedIds.clear();
   localStorage.removeItem('research-rag-session'); $('question').value=''; $('scope-search').value='';
-  $('conversation').innerHTML=welcome; renderSessionMetrics(null); notify(); setView('chat');
+  $('conversation').innerHTML=welcome;  notify(); setView('chat');
   renderScope(); updateComposer(); await loadSessions();
-  document.querySelector('.scope-picker').open=true;
   $('chat-view').scrollTop=0;
 }
 function metric(label, value) {
@@ -180,27 +231,28 @@ function metric(label, value) {
   return item;
 }
 function renderSessionMetrics(metrics) {
-  $('session-metrics').hidden = !metrics;
-  if (!metrics) return;
+  if (!metrics) return null;
+  const panel=el('section','turn-detail-section session-usage');
   const {usage,context}=metrics;
   const unknownTurns=usage.untracked_turns||0;
-  $('session-metrics-summary').textContent = unknownTurns && !usage.call_count
+  panel.append(el('h4','','会话累计记录'),el('p','metrics-note',unknownTurns && !usage.call_count
     ? unknownTurns+' 个回合未完成 · 模型用量未知'
-    : '已完成回答已记录 '+tokenNumber(usage.total_tokens)+' Token · '+usage.call_count+' 次模型调用'+(unknownTurns?' · 另有 '+unknownTurns+' 个未完成回合用量未知':'');
+    : '已完成回答已记录 '+tokenNumber(usage.total_tokens)+' Token · '+usage.call_count+' 次模型调用'+(unknownTurns?' · 另有 '+unknownTurns+' 个未完成回合用量未知':'')));
   const grid=el('div','metrics-grid');
   grid.append(metric('已完成回答的输入 Token',tokenNumber(usage.input_tokens)),metric('已完成回答的输出 Token',tokenNumber(usage.output_tokens)),
     metric('历史文字预算估算',tokenNumber(context.estimated_tokens)));
-  $('session-metrics-content').replaceChildren(grid,el('p','metrics-note','历史按 UTF-8 字节和消息封装估算。实际请求按预算选择完整回合，并加入新问题、工具和检索证据；此估算不作为 API 计费 Token。'));
-  if (usage.unreported_calls) $('session-metrics-content').append(el('p','metrics-note',usage.unreported_calls+' 次调用未返回完整用量，累计仅包含已返回的数据。'));
-  if (unknownTurns) $('session-metrics-content').append(el('p','metrics-note',unknownTurns+' 个未完成回合的模型调用和消耗未完整记录，不包含在上述统计中；未知消耗不按零计算。'));
+  panel.append(grid,el('p','metrics-note','历史按 UTF-8 字节和消息封装估算。实际请求按预算选择完整回合，并加入新问题、工具和检索证据；此估算不作为 API 计费 Token。'));
+  if (usage.unreported_calls) panel.append(el('p','metrics-note',usage.unreported_calls+' 次调用未返回完整用量，累计仅包含已返回的数据。'));
+  if (unknownTurns) panel.append(el('p','metrics-note',unknownTurns+' 个未完成回合的模型调用和消耗未完整记录，不包含在上述统计中；未知消耗不按零计算。'));
+  return panel;
 }
 function renderUsage(usage) {
   if (!usage) return el('p', 'metrics-note', '本轮未保存 API 用量明细。');
-  const panel = el('details', 'usage');
+  const panel = el('section', 'turn-detail-section usage');
   const label = usage.reported_calls < usage.call_count ? '已记录' : '本轮';
   const summary = usage.call_count ? `${label}输入 ${tokenNumber(usage.input_tokens)} · 输出 ${tokenNumber(usage.output_tokens)} Token · 模型调用 ${usage.call_count} 次`
     : '本轮未调用模型 · 0 Token';
-  panel.append(el('summary', '', summary));
+  panel.append(el('h4', '', '本轮输入与用量'),el('p','metrics-note',summary));
   const grid = el('div', 'metrics-grid');
   grid.append(metric('本轮已记录总用量', `${tokenNumber(usage.total_tokens)} Token`),
     metric('单次最长输入', `${usage.peak_input_estimated ? '约 ' : ''}${tokenNumber(usage.peak_input_tokens)} Token`));
@@ -228,8 +280,9 @@ function renderUsage(usage) {
   return panel;
 }
 function renderTrace(trace) {
-  const panel=el('details','trace');
-  panel.append(el('summary','',trace.duration_ms == null ? '查看工具与上下文记录' : '查看回答过程 · '+(trace.duration_ms/1000).toFixed(1)+' 秒'));
+  const panel=el('section','turn-detail-section trace');
+  if(!trace)return panel;
+  panel.append(el('h4','',trace.duration_ms == null ? '回答过程' : '回答过程 · '+(trace.duration_ms/1000).toFixed(1)+' 秒'));
   const stages=el('ol','stages');
   for (const stage of trace.stages) {
     const row=el('li'); const heading=el('div','stage-head');
@@ -245,10 +298,10 @@ function renderTrace(trace) {
   if (!trace.stages.length) stages.append(el('li','','此回合没有单独记录工具步骤。'));
   panel.append(stages); return panel;
 }
-function renderTurn(turn) {
+function renderTurn(turn, sessionMetrics=null) {
   const article = el('article', 'turn');
   article.dataset.jobId = turn.id;
-  article.append(el('div', 'question', turn.question), el('div', 'answer-label', 'RESEARCH RAG AGENT'));
+  article.append(el('div', 'question', turn.question), el('div', 'answer-label', 'SCHOLARLENS'));
   if (turn.online_enabled) article.append(el('small', 'turn-mode', '联网模式 · arXiv'));
   if (pending(turn)) {
     article.setAttribute('aria-busy', 'true');
@@ -318,7 +371,18 @@ function renderTurn(turn) {
     copy.onclick=action(async()=>{await navigator.clipboard.writeText(result.answer_text);notify('回答已复制。');});
     const regenerate=el('button','secondary','重新生成');
     regenerate.onclick=()=>{if(turns.some(pending))return;$('question').value=turn.question;$('composer').requestSubmit();};
-    tools.append(copy,regenerate);article.append(tools,renderUsage(result.usage),renderTrace(result.trace));
+    tools.append(copy,regenerate);article.append(tools);
+    const details=el('details','turn-details');
+    const summary=el('summary','turn-details-summary');summary.append(icon('layers'),el('span','','回答详情'));
+    const hint=[];
+    if(result.usage?.total_tokens!=null)hint.push(tokenNumber(result.usage.total_tokens)+' Token');
+    if(result.trace?.duration_ms!=null)hint.push((result.trace.duration_ms/1000).toFixed(1)+' 秒');
+    if(hint.length)summary.append(el('small','',hint.join(' · ')));
+    details.append(summary);
+    const content=el('div','turn-details-content');
+    if(sessionMetrics)content.append(renderSessionMetrics(sessionMetrics));
+    content.append(renderUsage(result.usage),renderTrace(result.trace));
+    details.append(content);article.append(details);
   }
   if (turn.resume_run && !pending(turn) && turn.status !== 'completed') {
     const run = turn.resume_run;
@@ -413,15 +477,17 @@ async function loadConversation() {
   if (scopeSessionId !== selected) {
     selectedIds = new Set(currentSessionDocuments); scopeSessionId=selected; renderScope();
   }
-  $('rename-session').hidden=false; $('export-session').hidden=false;
-  $('export-session').href='/api/sessions/'+selected+'/export';
-  renderSessionMetrics(data.turns.length ? data.metrics : null);
   const signature = JSON.stringify(turns.map(t => [t.id, t.status]));
   if (signature !== chatSignature) {
     const atBottom = $('conversation').scrollHeight - $('conversation').scrollTop - $('conversation').clientHeight < 100;
     chatSignature = signature;
     if (!turns.length) $('conversation').innerHTML = welcome;
-    else $('conversation').replaceChildren(...turns.map(renderTurn));
+    else {
+      const expanded=new Set([...$('conversation').querySelectorAll('.turn-details[open]')].map(d=>d.closest('.turn').dataset.jobId));
+      const latestCompleted=turns.findLast(t=>t.status==='completed');
+      $('conversation').replaceChildren(...turns.map(t=>renderTurn(t,t===latestCompleted?data.metrics:null)));
+      for(const panel of $('conversation').querySelectorAll('.turn-details'))panel.open=expanded.has(panel.closest('.turn').dataset.jobId);
+    }
     if (atBottom) $('conversation').scrollTop = $('conversation').scrollHeight;
   }
   syncStreams();
@@ -430,7 +496,7 @@ async function loadConversation() {
 async function sendQuestion(event) {
   event.preventDefault();
   const question = $('question').value.trim();
-  if (!question || changingSession || submitting || turns.some(pending)) return;
+  if (!question || changingSession || changingScope || submitting || turns.some(pending)) return;
   if (!sessionId && !selectedIds.size) {
     document.querySelector('.scope-picker').open=true;
     notify('请先选择要提问的论文。'); return;
@@ -439,7 +505,7 @@ async function sendQuestion(event) {
   submitting = true;
   updateComposer();
   try {
-    if (!sessionId) await newSession();
+    if (!sessionId && !await newSession(undefined,false,true)) return;
     await api(`/api/sessions/${sessionId}/messages`, {method: 'POST', body: JSON.stringify({question, online_enabled: $('online-enabled').checked})});
     $('question').value = '';
     await loadConversation();
@@ -452,10 +518,12 @@ async function sendQuestion(event) {
 async function loadPapers() {
   papers = await api('/api/papers'+($('show-trash').checked?'?deleted=1':''));
   const active=papers.filter(p=>!p.deleted_at);
-  $('paper-count').textContent=active.length;
-  const ready=new Set(active.filter(p=>p.indexed).map(p=>p.id));
+  if (!$('show-trash').checked) {
+    $('paper-count').textContent=active.length;
+    $('library-total').textContent=active.length+' 篇文献';
+  }
+  const ready=new Set(active.filter(p=>p.index_compatible).map(p=>p.id));
   selectedIds=new Set([...selectedIds].filter(id=>ready.has(id)));
-  if (!selectionInitialized && !sessionId) { document.querySelector('.scope-picker').open=true; selectionInitialized=true; }
   bulkIds=new Set([...bulkIds].filter(id=>papers.some(p=>p.id===id)));
   const current=$('tag-filter').value;
   $('tag-filter').replaceChildren(el('option','','全部标签'));
@@ -476,20 +544,34 @@ function renderPapers() {
     check.setAttribute('aria-label','选择 '+paper.title);
     check.onchange=()=>{if(check.checked)bulkIds.add(paper.id);else bulkIds.delete(paper.id);updateSelection();};
     label.append(check,icon('file'),document.createTextNode(paper.format.toUpperCase()));
-    const state=paper.deleted_at?'已移入回收站':paper.processing_job_id?'处理中':paper.indexed?'可问答':paper.status==='failed'?'解析失败':'待建索引';
-    meta.append(label,el('span',paper.indexed?'ready-label':'',state));
+    const state=paper.deleted_at?'已移入回收站':paper.processing_job_id?'处理中':paper.index_compatible?'可问答':paper.indexed?'需重建索引':paper.status==='failed'?'解析失败':'待准备';
+    meta.append(label,el('span',paper.index_compatible?'ready-label':'',state));
     card.append(meta,el('h3','',paper.title),el('div','paper-filename',paper.filename),
-      el('p','',formatSize(paper.file_size)+' · '+paper.chunk_count+' 个片段 · '+paper.created_at.slice(0,10)));
+      el('p','',formatSize(paper.file_size)+' · '+paper.created_at.slice(0,10)));
     const tags=el('div','paper-tags'); for(const tag of paper.tags||[]) tags.append(el('span','tag',tag));card.append(tags);
     const actions=el('div','paper-actions');
     if(!paper.deleted_at) {
       const open=el('button','secondary','阅读原文 ↗');open.onclick=action(()=>openPaper(paper));actions.append(open);
-      const edit=el('button','secondary','编辑信息');edit.onclick=()=>openMetadata(paper);actions.append(edit);
+      const edit=el('button','secondary','重命名');edit.onclick=()=>openMetadata(paper);actions.append(edit);
+      if (needsIndex(paper)) {
+        const prepare=el('button','secondary',paper.indexed?'重建索引':'建立索引');prepare.disabled=indexSubmitting||libraryJobsBusy;
+        prepare.onclick=action(()=>prepareDocuments([paper.id]));actions.append(prepare);
+      }
+      const advanced=el('details','paper-tools');advanced.append(el('summary','','更多'));
+      const options=el('div','paper-tools-menu');
+      const stats=el('dl','paper-tools-stats');
+      const indexStatus=paper.processing_job_id?'处理中':paper.index_compatible?'已建立':paper.indexed?'需重建':paper.status==='failed'?'解析失败':'未建立';
+      for (const [name,value] of [['索引状态',indexStatus],['索引片段',String(paper.chunk_count ?? 0)],['Embedding',paper.embedding_model?.split('/').pop()||'—'],['文件大小',formatSize(paper.file_size)]]) {
+        stats.append(el('dt','',name),el('dd','',value));
+      }
+      options.append(stats);
       const parse=el('button','secondary','重新解析');parse.onclick=action(async()=>{
         await api('/api/papers/'+paper.id+'/reparse',{method:'POST',body:JSON.stringify({parse_options:parseOptions()})});
         await loadLibraryJobs();
-      });actions.append(parse);
-      if(paper.indexed){const chunks=el('button','secondary','查看分块');chunks.onclick=action(()=>openChunks(paper));actions.append(chunks);}
+      });options.append(parse);
+      if(paper.indexed){const chunks=el('button','secondary','查看分块');chunks.onclick=action(()=>openChunks(paper));options.append(chunks);}
+      const remove=el('button','secondary danger-action','删除论文');remove.onclick=action(()=>removeDocuments([paper.id],paper.title));options.append(remove);
+      advanced.append(options);actions.append(advanced);
     } else {
       const restore=el('button','secondary','恢复文献');restore.onclick=action(async()=>{
         await api('/api/library/batch',{method:'POST',body:JSON.stringify({action:'restore',document_ids:[paper.id]})});
@@ -504,7 +586,7 @@ function renderPapers() {
     const hasFilter = $('paper-search').value.trim() || $('type-filter').value || $('status-filter').value || $('tag-filter').value;
     empty.append(icon(inTrash ? 'check' : 'library'),
       el('strong', '', inTrash ? '回收站为空' : hasFilter ? '没有找到匹配的文献' : '研究，从第一篇文献开始'),
-      el('p', '', inTrash ? '移入回收站的文献会显示在这里。' : hasFilter ? '试试其他关键词，或调整筛选条件。' : '导入 PDF、Word、Markdown 或 TXT，建立索引后即可提问。'));
+      el('p', '', inTrash ? '移入回收站的文献会显示在这里。' : hasFilter ? '试试其他关键词，或调整筛选条件。' : '导入 PDF、Word、Markdown 或 TXT，准备完成后即可提问。'));
     $('paper-list').append(empty);
   }
   updateSelection();
@@ -627,7 +709,14 @@ async function openPaper(paper, pages = [], locations = [], paragraph = '') {
 async function loadLibraryJobs() {
   const jobs = await api('/api/library/jobs');
   watchLibraryJobs(jobs);
-  $('rebuild').disabled = jobs.some(pending);
+  const activeJobs=jobs.filter(pending);
+  libraryJobsBusy=activeJobs.length>0;
+  const lastJob=jobs[0];
+  const progress=$('library-progress');
+  progress.hidden=!activeJobs.length&&lastJob?.status!=='error';
+  progress.classList.toggle('error',!activeJobs.length&&lastJob?.status==='error');
+  progress.textContent=activeJobs.length?'正在处理 '+activeJobs.length+' 项文献任务…':lastJob?.status==='error'?'部分文献任务未完成，可在高级设置中查看详情。':'';
+  $('rebuild').disabled = activeJobs.length>0 || !papers.some(needsIndex);
   const signature = JSON.stringify(jobs);
   if (signature !== librarySignature) {
     librarySignature = signature;
@@ -651,6 +740,7 @@ async function loadLibraryJobs() {
     }));
     await Promise.all([loadPapers(), loadStatus()]);
   }
+  updateSelection();
 }
 async function importFiles(files) {
   notify();
@@ -665,19 +755,42 @@ async function importFiles(files) {
   await loadLibraryJobs();
 }
 $('new-session').onclick = action(startNewSession);
-$('delete-session').onclick = action(async () => {
-  if (!sessionId || !confirm('删除这个会话及其回答记录？论文文件会保留。')) return;
-  await api(`/api/sessions/${sessionId}`, {method: 'DELETE'});
-  closeStreams();
-  sessionId = null;
-  localStorage.removeItem('research-rag-session');
-  $('scope-summary').textContent='选择文献，新建科研会话。';
-  $('rename-session').hidden=true;$('export-session').hidden=true;
-  turns = [];
-  const sessions = await loadSessions();
-  if (sessions.length) await selectSession(sessions[0].id);
-  else { $('conversation').innerHTML = welcome; renderSessionMetrics(null); setView('chat'); updateComposer(); }
-});
+function closeSessionMenu(restoreFocus=false) {
+  $('session-context-menu').hidden=true;
+  contextSession=null;
+  if(contextTrigger)contextTrigger.setAttribute('aria-expanded','false');
+  if(restoreFocus&&contextTrigger?.isConnected)contextTrigger.focus();
+  contextTrigger=null;
+}
+function openSessionMenu(session,trigger,x,y) {
+  closeSessionMenu();
+  contextSession=session;contextTrigger=trigger;
+  trigger.setAttribute('aria-expanded','true');
+  $('context-export-session').href='/api/sessions/'+encodeURIComponent(session.id)+'/export';
+  const menu=$('session-context-menu');menu.hidden=false;
+  // Position using viewport coordinates; keep the menu inside the screen.
+  menu.style.left=Math.max(8,Math.min(x,window.innerWidth-menu.offsetWidth-8))+'px';
+  menu.style.top=Math.max(8,Math.min(y,window.innerHeight-menu.offsetHeight-8))+'px';
+  $('context-rename-session').focus();
+}
+async function deleteSession(id,title='这个会话') {
+  if(!id||!await askAction({title:'删除会话',message:'删除「'+title+'」及其回答记录？论文文件会保留。',confirmText:'确认删除',danger:true}))return;
+  await api('/api/sessions/'+id,{method:'DELETE'});
+  if(sessionId===id){
+    closeStreams();++conversationRequest;sessionId=null;turns=[];chatSignature='';
+    currentSessionDocuments=[];currentSessionSources=[];scopeSessionId=null;selectedIds.clear();
+    localStorage.removeItem('research-rag-session');draftSessionConfirmed=false;
+    $('conversation').innerHTML=welcome;$('question').value='';renderScope();setView('chat');
+  }
+  await loadSessions();updateComposer();notify('会话已删除。');
+}
+async function renameSession(id,currentTitle='') {
+  if(!id)return;const title=await askAction({title:'重命名会话',message:'修改会话名称（最多 100 字）。',value:currentTitle,confirmText:'保存'});if(!title?.trim())return;
+  await api('/api/sessions/'+id,{method:'PATCH',body:JSON.stringify({title:title.trim()})});await loadSessions();
+}
+$('context-delete-session').onclick=action(async()=>{const target=contextSession;closeSessionMenu();if(target)await deleteSession(target.id,target.title);});
+$('context-rename-session').onclick=action(async()=>{const target=contextSession;closeSessionMenu();if(target)await renameSession(target.id,target.title);});
+$('context-export-session').onclick=()=>closeSessionMenu();
 $('show-chat').onclick = () => setView('chat');
 $('show-library').onclick = action(async () => { setView('library'); await Promise.all([loadPapers(), loadLibraryJobs()]); });
 $('composer').onsubmit = action(sendQuestion);
@@ -711,7 +824,12 @@ $('ask-selection').onclick = action(async () => {
   if (!selectedPassage || !readerPaper) return;
   if (selectedPassage.length > 6000) { notify('选中的内容过长，请缩小到需要讨论的段落。'); return; }
   const passage=selectedPassage, paper=readerPaper;
-  if (!currentSessionDocuments.includes(paper.id)) await newSession([paper.id]);
+  if (!currentSessionDocuments.includes(paper.id)) {
+    if (sessionId) {
+      if (changingSession || changingScope || submitting || turns.some(pending)) return;
+      await applyCurrentScope([...currentSessionDocuments,paper.id]);
+    } else if(!await newSession([paper.id],false,true))return;
+  }
   setView('chat');
   $('reader').classList.remove('expanded');
   $('expand-reader').textContent = '放大阅读';
@@ -731,10 +849,14 @@ $('rebuild').onclick = action(async () => {
 async function poll() {
   try {
     const wasPending = turns.some(pending);
-    if (sessionId) await loadConversation();
+    if (sessionId && !changingScope) await loadConversation();
     if (wasPending && !turns.some(pending)) await Promise.all([loadSessions(), loadPapers(), loadStatus()]);
     if (activeView === 'library') await loadLibraryJobs();
-  } catch (error) { notify(`连接中断：${error.message}。服务恢复后会自动重新连接。`); }
+    lastPollError='';
+  } catch (error) {
+    const message=`连接中断：${error.message}。服务恢复后会自动重新连接。`;
+    if(message!==lastPollError){lastPollError=message;notify(message);}
+  }
   setTimeout(poll, 1800);
 }
 function setOnlineMode() {
@@ -748,7 +870,7 @@ action(async () => {
   try {
     await Promise.all([loadStatus(), loadPapers(), loadSettings()]);
     const sessions = await loadSessions();
-    if (!sessions.some(s => s.id === sessionId)) sessionId = sessions[0]?.id || null;
+    if (!sessions.some(s => s.id === sessionId)) sessionId = null;
     if (sessionId) await selectSession(sessionId);
     if (new URLSearchParams(location.search).get('view')==='library') setView('library');
     poll();
@@ -771,14 +893,20 @@ setSidebar(narrowScreen.matches || localStorage.getItem('research-rag-sidebar-co
 narrowScreen.addEventListener('change', () => setSidebar(narrowScreen.matches || localStorage.getItem('research-rag-sidebar-collapsed') === 'true', false));
 $('toggle-sidebar').onclick = () => setSidebar(!document.body.classList.contains('sidebar-collapsed'));
 document.addEventListener('click', event => {
-  for (const selector of ['.scope-picker', '.session-menu']) {
+  if(!$('session-context-menu').contains(event.target))closeSessionMenu();
+  for (const selector of ['.scope-picker']) {
     const details = document.querySelector(selector);
-    if (!details.contains(event.target) && (selector !== '.scope-picker' || sessionId)) details.open = false;
+    if (!details.contains(event.target)) details.open = false;
+  }
+  for (const details of document.querySelectorAll('.paper-tools[open]')) {
+    if (!details.contains(event.target)) details.open=false;
   }
 });
 document.addEventListener('keydown', event => {
   if (event.key !== 'Escape') return;
-  for (const selector of ['.scope-picker', '.session-menu']) {
+  if(document.querySelector('dialog[open]'))return;
+  if(!$('session-context-menu').hidden){closeSessionMenu(true);return;}
+  for (const selector of ['.scope-picker']) {
     const details=document.querySelector(selector);
     const restore=details.open && details.contains(document.activeElement);
     details.open=false;
@@ -795,23 +923,47 @@ function filteredPapers() {
   const type=$('type-filter').value,state=$('status-filter').value,tag=$('tag-filter').value;
   const values=papers.filter(p=>Boolean(p.deleted_at)===$('show-trash').checked)
     .filter(p=>(!type||p.format===type)&&(!tag||(p.tags||[]).includes(tag)))
-    .filter(p=>!state||(state==='ready'?p.indexed:state==='failed'?p.status==='failed':!p.indexed))
+    .filter(p=>!state||(state==='ready'?p.index_compatible:state==='failed'?p.status==='failed':!p.index_compatible))
     .filter(p=>(p.title+' '+p.filename+' '+(p.tags||[]).join(' ')).toLocaleLowerCase().includes(query));
   if($('sort-order').value==='title')values.sort((a,b)=>a.title.localeCompare(b.title,'zh-CN'));
   if($('sort-order').value==='size')values.sort((a,b)=>b.file_size-a.file_size);
   return values;
 }
+function needsIndex(paper) {
+  return !paper.deleted_at && !paper.index_compatible && Boolean(paper.parse_id) && !paper.processing_job_id && paper.status !== 'failed';
+}
+function pendingSelectedDocuments() {
+  return papers.filter(p=>bulkIds.has(p.id)&&needsIndex(p));
+}
+async function prepareDocuments(ids) {
+  if (!ids.length || indexSubmitting || libraryJobsBusy) return;
+  indexSubmitting=true;renderPapers();
+  try {
+    await api('/api/library/index',{method:'POST',body:JSON.stringify({document_ids:ids,chunk_config:chunkConfig()})});
+    await loadLibraryJobs();
+  } finally { indexSubmitting=false;renderPapers(); }
+}
 function updateSelection() {
   $('selection-count').textContent='已选 '+bulkIds.size+' 篇';
-  $('chat-selected').disabled=!bulkIds.size||$('show-trash').checked;
-  $('index-selected').disabled=!bulkIds.size||$('show-trash').checked;
+  const trash=$('show-trash').checked;
+  const selected=papers.filter(p=>bulkIds.has(p.id));
+  const pendingIndex=pendingSelectedDocuments();
+  $('rebuild').disabled=libraryJobsBusy||indexSubmitting||!papers.some(needsIndex);
+  $('prepare-selected').hidden=trash||!pendingIndex.length;
+  $('prepare-selected').disabled=indexSubmitting||libraryJobsBusy;
+  const indexLabel=pendingIndex.some(p=>p.indexed)?'建立 / 重建索引':'建立索引';
+  $('prepare-selected').textContent=pendingIndex.length>1?indexLabel+'（'+pendingIndex.length+' 篇）':indexLabel;
+  $('chat-selected').disabled=trash||!selected.length||selected.some(p=>!p.index_compatible||p.deleted_at);
+  $('index-selected').disabled=!selected.length||trash||indexSubmitting||libraryJobsBusy;
+  $('maintenance-selection').textContent=bulkIds.size?'已选择 '+bulkIds.size+' 篇文献':'尚未选择文献';
   $('remove-selected').hidden=$('show-trash').checked;
   $('restore-selected').hidden=!$('show-trash').checked;
   $('remove-selected').disabled=!bulkIds.size;$('restore-selected').disabled=!bulkIds.size;
   const visible=filteredPapers();$('select-visible').checked=visible.length>0&&visible.every(p=>bulkIds.has(p.id));
+  $('library-batch-actions').hidden=!visible.length&&!bulkIds.size;
 }
 function renderScope() {
-  const ready=papers.filter(p=>p.indexed&&!p.deleted_at);
+  const ready=papers.filter(p=>p.index_compatible&&!p.deleted_at);
   const query=$('scope-search').value.trim().toLocaleLowerCase();
   const visible=ready.filter(p=>(p.title+' '+p.filename+' '+(p.tags||[]).join(' ')).toLocaleLowerCase().includes(query));
   $('chat-all-library').disabled=!ready.length;
@@ -834,23 +986,25 @@ function updateSourceSummary() {
   const bound=Boolean(sessionId);
   const ids=bound?currentSessionDocuments:[...selectedIds];
   const names=ids.map(id=>papers.find(p=>p.id===id)?.title || currentSessionSources.find(d=>d.document_id===id)?.filename || '论文');
-  $('source-heading').textContent=bound?'当前会话的论文':'选择要提问的论文';
-  $('scope-toggle-label').textContent=bound?'切换论文':'选择论文';
+  $('source-heading').textContent=bound?'当前会话':'问答文献';
+  $('scope-toggle-label').textContent=bound?'调整论文':'选择论文';
   const picking=document.querySelector('.scope-picker').open;
   $('scope-count').textContent=bound&&!picking?currentSessionDocuments.length+' 篇':selectedIds.size?'已选 '+selectedIds.size+' 篇':'尚未选择';
   const summary=names.length?names.slice(0,2).join(' · ')+(names.length>2?' 等 '+names.length+' 篇':''):
-    papers.some(p=>p.indexed&&!p.deleted_at)?'选择一篇精读，或勾选多篇进行比较。':
+    papers.some(p=>p.index_compatible&&!p.deleted_at)?'选择一篇精读，或勾选多篇进行比较。':
     papers.some(p=>!p.deleted_at)?'先到论文库建立索引，再回来开始问答。':'从导入第一篇论文开始，支持 PDF、Word、Markdown 和 TXT。';
   if ($('scope-summary').textContent!==summary) $('scope-summary').textContent=summary;
   $('scope-summary').title=names.join(' · ');
-  $('scope-picker-note').textContent=bound?'选择其他论文后将新建会话，当前会话的文献保持不变。':'可选择一篇精读，也可以多篇比较。';
-  $('create-scoped-session').firstChild.textContent=bound?'用所选论文新建会话 ':'选好了，开始提问 ';
+  $('scope-picker-note').textContent=bound?'调整后继续当前对话，历史回答与引用保持不变；也可另建会话。':'可选择一篇精读，也可以多篇比较。';
+  $('create-scoped-session').firstChild.textContent=bound?'应用到当前会话 ':'确认选择 ';
+  $('chat-library').textContent='选择全部';
   $('mode-label').textContent=ids.length?'本地论文 · '+ids.length+' 篇':'尚未选择论文';
-  $('question').placeholder=bound?'向当前论文提问，或接着上一轮追问…':selectedIds.size?'想了解这些论文的哪些内容？':'先在上方选择论文，也可以先写好你的问题…';
-  const hasDocuments=papers.some(p=>!p.deleted_at), hasReady=papers.some(p=>p.indexed&&!p.deleted_at);
-  $('welcome-library').lastChild.textContent=hasDocuments?hasReady?'管理 / 导入':'去建立索引':'导入论文';
+  $('question').placeholder=bound?'向当前论文提问，或接着上一轮追问…':'输入你的研究问题…';
+  const hasDocuments=papers.some(p=>!p.deleted_at), hasReady=papers.some(p=>p.index_compatible&&!p.deleted_at);
+  $('welcome-library').lastChild.textContent=hasDocuments&&!hasReady?'建立索引':'导入论文';
   document.querySelector('.source-panel').classList.toggle('no-documents', !hasDocuments);
   document.querySelector('.source-panel').classList.toggle('needs-index', hasDocuments&&!hasReady);
+  document.querySelector('.scope-picker').hidden=!bound&&!hasReady;
 }
 function parseOptions() { return {backend:$('parse-backend').value,ocr:$('parse-ocr').checked,ocr_language:$('parse-language').value,max_pages:Number($('parse-max-pages').value),max_blocks:Number($('parse-max-blocks').value)}; }
 function chunkConfig() { return {strategy:$('chunk-strategy').value,max_tokens:Number($('chunk-tokens').value),max_chars:Number($('chunk-chars').value),max_chunks:Number($('chunk-limit').value),overlap_chars:0}; }
@@ -896,17 +1050,43 @@ async function loadSettings() {
   $('agent-mode').value=currentSettings.agent_mode||'auto';
   $('model-memory').checked=currentSettings.memory!==false;
   $('model-claim-audit').checked=currentSettings.claim_audit!==false;
-  $('model-rerank').checked=currentSettings.rerank===true;
+  applyRetrievalFields(currentSettings.retrieval);
+  updateRetrievalNotice();
   $('key-status').textContent=currentSettings.api_key_ready?'当前服务已有 Key。留空可保留，或输入新 Key 替换。':'尚未配置 Key。文献导入和原文阅读无需 Key。';
   const custom=['openai_compatible','bailian'].includes(config.provider);$('model-url').readOnly=!custom;
 }
+function retrievalFields() {
+  return {embedding_model:$('retrieval-embedding').value,reranker_model:$('retrieval-reranker').value,
+    candidate_k:Number($('retrieval-candidates').value),rerank:$('model-rerank').checked,device:$('retrieval-device').value};
+}
+function applyRetrievalFields(profile) {
+  $('retrieval-embedding').value=profile.embedding_model;$('retrieval-reranker').value=profile.reranker_model;
+  $('model-rerank').checked=profile.rerank;$('retrieval-candidates').value=profile.candidate_k;$('retrieval-device').value=profile.device;
+  const match=Object.entries(currentSettings.retrieval_presets).find(([_,p])=>Object.keys(p).every(k=>k==='device'||p[k]===profile[k]));
+  $('retrieval-preset').value=match?.[0]||'custom';
+}
+function updateRetrievalNotice() {
+  if(!currentSettings)return;
+  const available=currentSettings.retrieval_devices.cuda_available;
+  const profile=retrievalFields();
+  $('retrieval-device').querySelector('option[value="cuda"]').disabled=!available;
+  $('retrieval-status').textContent=available?'检测到 '+currentSettings.retrieval_devices.cuda_name+'；自动模式优先使用 CUDA。':profile.device==='cuda'?'已保存的 CUDA 配置当前不可用，请改为自动或 CPU。':'当前 PyTorch 不支持 CUDA，自动模式将使用 CPU。';
+  $('retrieval-reranker').disabled=!profile.rerank;$('retrieval-candidates').disabled=!profile.rerank;
+  const count=papers.filter(p=>!p.deleted_at&&p.indexed&&p.embedding_model!==profile.embedding_model).length;
+  $('retrieval-rebuild-note').textContent=count?'切换后 '+count+' 篇文献需要重建索引，原文和历史引用会保留。重建后请新建问答会话。':'当前选择不会因 Embedding 型号变化而要求重建现有索引。';
+}
+$('retrieval-preset').onchange=()=>{
+  const preset=currentSettings.retrieval_presets[$('retrieval-preset').value];
+  if(preset){applyRetrievalFields({...preset,device:$('retrieval-device').value});updateRetrievalNotice();}
+};
+for(const id of ['retrieval-embedding','retrieval-reranker','retrieval-candidates','model-rerank','retrieval-device'])$(id).addEventListener('change',()=>{applyRetrievalFields(retrievalFields());updateRetrievalNotice();});
 function settingsPayload() {
   return {provider_name:$('model-provider').value,model:$('model-name').value.trim(),base_url:$('model-url').value.trim(),
     api_key:$('model-key').value,temperature:Number($('model-temperature').value),max_output_tokens:Number($('model-output').value),
     context_window:Number($('model-context').value),stream:$('model-stream').checked,supports_tools:$('model-tools').checked,
     retry:$('model-retry').checked,grounded:$('model-grounded').checked,evidence_order:$('evidence-order').value,
     agent_mode:$('agent-mode').value,memory:$('model-memory').checked,
-    claim_audit:$('model-claim-audit').checked,rerank:$('model-rerank').checked};
+    claim_audit:$('model-claim-audit').checked,rerank:$('model-rerank').checked,retrieval:retrievalFields()};
 }
 $('model-provider').onchange=()=>{
   const preset=currentSettings.providers[$('model-provider').value];$('model-name').value=preset.model;
@@ -915,28 +1095,64 @@ $('model-provider').onchange=()=>{
   $('key-status').textContent='请确认当前供应商的模型、地址和 Key。';
 };
 $('open-settings').onclick=action(async()=>{await loadSettings();$('settings-dialog').showModal();});
+$('open-library-tools').onclick=action(async()=>{
+  $('library-tools-dialog').showModal();
+  await Promise.all([loadStatus(),loadLibraryJobs()]);
+});
+$('close-library-tools').onclick=()=>$('library-tools-dialog').close();
+$('done-library-tools').onclick=()=>$('library-tools-dialog').close();
 $('close-settings').onclick=()=>$('settings-dialog').close();
 $('settings-form').onsubmit=action(async event=>{
-  event.preventDefault();await api('/api/settings',{method:'POST',body:JSON.stringify(settingsPayload())});
-  $('model-key').value='';$('settings-dialog').close();await loadStatus();notify('设置已保存于当前服务内存。');
+  event.preventDefault();
+  const payload=settingsPayload();
+  const changed=payload.retrieval.embedding_model!==currentSettings.retrieval.embedding_model;
+  if(changed&&papers.some(p=>p.indexed&&!p.deleted_at)&&!await askAction({title:'切换检索模型',message:'已有索引可能与新模型不兼容。原文、历史会话和历史引用将保留；请在论文库按需重建索引，重建后新建会话。',confirmText:'保存配置'}))return;
+  const result=await api('/api/settings',{method:'POST',body:JSON.stringify(payload)});
+  currentSettings=result;
+  $('model-key').value='';$('settings-dialog').close();await Promise.all([loadPapers(),loadStatus()]);
+  notify(result.indexes_needing_rebuild?'检索配置已保存，有 '+result.indexes_needing_rebuild+' 篇文献需重建索引。':'设置已保存，检索配置将在后续使用中生效。');
 });
 $('clear-model-key').onclick=action(async()=>{
-  await api('/api/settings',{method:'POST',body:JSON.stringify({...settingsPayload(),api_key:'',clear_key:true})});
+  await api('/api/settings',{method:'POST',body:JSON.stringify({...settingsPayload(),retrieval:currentSettings.retrieval,rerank:currentSettings.retrieval.rerank,api_key:'',clear_key:true})});
   await loadSettings();await loadStatus();
 });
-$('create-scoped-session').onclick=action(newSession);
-$('chat-library').onclick=action(()=>newSession([],true));
+async function applyCurrentScope(ids) {
+  if (!sessionId || changingSession || changingScope || submitting || turns.some(pending) || !ids.length) return;
+  const id=sessionId;
+  changingScope=true; ++conversationRequest; updateComposer();
+  try {
+    const result=await api(`/api/sessions/${id}/documents`,{method:'PATCH',body:JSON.stringify({document_ids:ids})});
+    if(sessionId!==id)return;
+    currentSessionSources=result.documents;
+    currentSessionDocuments=result.documents.map(d=>d.document_id);
+    selectedIds=new Set(currentSessionDocuments);scopeSessionId=id;
+    renderScope(); document.querySelector('.scope-picker').open=false;
+    await loadSessions();
+  } finally { changingScope=false;updateComposer();if(sessionId===id)$('question').focus(); }
+}
+$('create-scoped-session').onclick=action(async()=>{
+  if (sessionId) await applyCurrentScope([...selectedIds]);
+  else if (selectedIds.size) { document.querySelector('.scope-picker').open=false; updateComposer(); $('question').focus(); }
+});
+$('new-scoped-session').onclick=action(()=>newSession([...selectedIds]));
+$('chat-library').onclick=action(async()=>{
+  selectedIds=new Set(papers.filter(p=>p.index_compatible&&!p.deleted_at).map(p=>p.id)); renderScope();
+  if(!sessionId){ document.querySelector('.scope-picker').open=false; updateComposer(); $('question').focus(); }
+});
 $('chat-all-library').onclick=action(()=>newSession([],true));
 $('chat-selected').onclick=action(()=>newSession([...bulkIds]));
+$('prepare-selected').onclick=action(()=>prepareDocuments(pendingSelectedDocuments().map(p=>p.id)));
 $('index-selected').onclick=action(async()=>{
-  await api('/api/library/index',{method:'POST',body:JSON.stringify({document_ids:[...bulkIds],chunk_config:chunkConfig()})});
-  await loadLibraryJobs();
+  await prepareDocuments([...bulkIds]);
 });
-$('remove-selected').onclick=action(async()=>{
-  if(!confirm('将所选 '+bulkIds.size+' 篇文献移入回收站？原文件和历史索引会保留，相关会话将暂停使用。'))return;
-  await api('/api/library/batch',{method:'POST',body:JSON.stringify({action:'delete',document_ids:[...bulkIds]})});
-  bulkIds.clear();await loadPapers();await loadStatus();await loadSessions();
-});
+async function removeDocuments(ids,title=null) {
+  if(!ids.length||!await askAction({title:'删除文献',message:'将'+(title?'「'+title+'」':'所选 '+ids.length+' 篇文献')+'移入回收站？可恢复，相关会话可能暂停使用。',confirmText:'移入回收站',danger:true}))return;
+  await api('/api/library/batch',{method:'POST',body:JSON.stringify({action:'delete',document_ids:ids})});
+  for(const id of ids)bulkIds.delete(id);
+  if(readerPaper&&ids.includes(readerPaper.id))$('close-reader').click();
+  await loadPapers();await loadStatus();await loadSessions();notify('文献已移入回收站。');
+}
+$('remove-selected').onclick=action(()=>removeDocuments([...bulkIds]));
 $('restore-selected').onclick=action(async()=>{
   await api('/api/library/batch',{method:'POST',body:JSON.stringify({action:'restore',document_ids:[...bulkIds]})});
   bulkIds.clear();await loadPapers();await loadStatus();
@@ -951,10 +1167,6 @@ $('metadata-form').onsubmit=action(async event=>{
   $('metadata-dialog').close();await loadPapers();
 });
 $('close-metadata').onclick=()=>$('metadata-dialog').close();
-$('rename-session').onclick=action(async()=>{
-  if(!sessionId)return;const title=prompt('输入会话名称（最多 100 字）');if(!title?.trim())return;
-  await api('/api/sessions/'+sessionId,{method:'PATCH',body:JSON.stringify({title:title.trim()})});await loadSessions();
-});
 $('stop-generation').onclick=action(async()=>{
   const job=turns.find(t=>pending(t)&&!t.external);if(!job)return;
   await api('/api/jobs/'+job.id+'/stop',{method:'POST'});notify('正在停止本轮生成…');

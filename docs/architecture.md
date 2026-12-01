@@ -16,9 +16,12 @@ Research RAG Agent 提供独立网页工作台与 Streamlit 文档/实验入口�
 | 分块 | [StructuredChunker](../src/ingestion/structured_chunker.py) | 结构和 Token 预算、短段合并、原文跨度 |
 | 文档存储 | [LocalDocumentStore](../src/storage/document_store.py) | 去重、版本、任务、索引发布与恢复 |
 | 对话存储 | [ConversationStore](../src/storage/conversations.py) | 会话范围、回合状态、消息和引用事务 |
-| 聊天服务 | [ResearchChatService](../src/chat_service.py) | 组织历史、运行 Agent、提交结果与状态 |
+| 聊天服务 | [ResearchChatService](../src/chat_service.py) | 范围校验、按意图调度、组织上下文、提交结果与状态 |
+| 意图路由 | [Intent Router](../src/agent/intent_router.py) | 通用解释、澄清、单 Agent、逐篇工作流和复杂协作选择 |
 | Agent | [ResearchAgent](../src/agent/research_agent.py) | 模型请求、工具执行、停止条件和引用注册 |
-| 上下文 | [SlidingWindow](../src/agent/context_window.py) | 输入预算、完整回合选择和工具配对 |
+| 多 Agent | [MultiResearchAgent](../src/agent/multi_research.py) | 规划、文献 Worker、综合与证据核验 |
+| 上下文 | [SlidingWindow](../src/agent/context_window.py)、[AdaptiveResearchMemory](../src/agent/adaptive_memory.py) | 本地语义筛选、来源指针、主题隔离、输入预算与工具配对 |
+| 检索资源 | [RetrievalProfile](../src/retrieval/profiles.py) | 模型档位、Embedding/重排配置、设备与索引兼容性 |
 | 检索 | [StructuredDocumentRetriever](../src/retrieval/structured_retriever.py) | BM25、BGE/FAISS 和 RRF |
 | 证据组织 | [ResearchRAGPipeline](../src/generation/rag_pipeline.py) | Anchor-First、章节邻居、证据预算与来源 |
 | 模型适配 | [Provider 工厂](../src/llm/factory.py) | 标准消息与原生协议转换、工具和流式事件 |
@@ -28,7 +31,7 @@ Research RAG Agent 提供独立网页工作台与 Streamlit 文档/实验入口�
 
 网页导入和批量索引在有界线程池中执行，状态先写入 `workspace.sqlite3`，解析和索引仍通过原有 `LocalDocumentStore` 执行。SSE 发送当前服务中的进度快照；重启后未完成任务标记失败，付费请求不自动重放。
 
-检索器使用按“文档集合 + 活动索引版本 + 证据顺序”区分的有界缓存，每次使用仍检查活动版本。文档重建或移出后，旧缓存不能绕过范围校验。对话的提问改写会在英文语料上生成单独的 BM25 英文查询；Dense 保留独立检索问题。查询与翻译的匹配关系只保存在本轮 RetrievalSession，缓存检索器不保存对话状态。离线检索实验仍使用各自固定的查询协议。
+检索器使用按文档集合、活动索引版本、证据顺序、Embedding 型号和设备区分的有界缓存，每次使用仍检查活动版本。文档重建或移出后，旧缓存不能绕过范围校验。重排策略属于本轮检索会话，不修改持久化向量。英文语料可以通过提问改写获得独立的 BM25 英文查询；查询与翻译的匹配关系只保存在本轮 RetrievalSession，缓存检索器不保存对话状态。离线检索实验仍使用各自固定的查询协议。
 
 ```mermaid
 flowchart TD
@@ -52,7 +55,9 @@ SQLite 保存业务记录和 Chunk，原文件、向量与 FAISS 文件按不可
 
 ## 问答数据流
 
-对话先通过 [Query Rewrite](../src/retrieval/query_rewrite.py) 准备检索问题，再进入 Agent Loop。检测到指代、省略或连续追问时，最多读取最近三个完整回合的用户问题与最终回答；不传入旧工具结果、原文证据或供应商签名。独立英文问题直接检索；中文问题在抽样判断为英文语料时，同时生成英文词法查询。回答历史仅用于识别指代对象，不能成为事实证据。具体开关、校验和示例见 [提问改写](query_rewrite.md)。
+网页工作台在自动模式下先经过 [意图路由](../src/agent/intent_router.py)。明确的通用概念解释不调用文献检索；缺少对象或比较所需文献时返回澄清提示。普通论文问答交给单 Agent，常规跨文献比较由逐篇取证工作流执行，复杂比较才启动独立 Worker 与核验阶段。路由本身不会额外调用生成模型，手动选择 Agent 模式仍可用。
+
+论文问答结合 [选择性记忆](../src/agent/adaptive_memory.py) 与 [Query Rewrite](../src/retrieval/query_rewrite.py) 准备独立检索问题。记忆归档当前文献版本下至多 64 个不同研究问题，结合本地语义、关键词与最近话题选取至多 3 轮相关问答，在 4,500 字节预算内以完整问题、回答段落构成提示。旧工具结果、原文和供应商签名不再作为历史重复发送；历史回答仅用于理解指代，不能成为事实证据。独立问题不自动继承无关话题，显式话题重置和范围变化会隔离过期记忆。
 
 原始用户消息保持不变；独立检索问题通过参考数据提供给工具调用模型，并用于普通 RAG、需要预取证据的原生供应商及条件补充检索。若模型直接复用原始问题调用搜索，执行器改用已校验的独立问题；模型生成的其他具体子问题保留。改写不能更改会话绑定的文档集合。
 
@@ -65,7 +70,8 @@ sequenceDiagram
     participant R as 检索工具
     UI->>S: 会话、问题和请求 ID
     S->>S: 校验范围，读取完成历史
-    S->>A: 问题、历史与引用表
+    S->>S: 意图路由、选择性历史记忆
+    S->>A: 检索问题、相关历史与引用表
     loop 按停止条件循环
         A->>A: 选择完整历史回合
         A->>M: 消息与工具定义
@@ -98,11 +104,11 @@ sequenceDiagram
 | request_id / turn_id | 幂等请求与回合状态 |
 | tool_call_id | 工具请求与结果配对 |
 
-完整历史保存在数据库，模型请求只选择适合当前预算的完整回合。切换模型后以问题/回答文本重放历史，保留原始协议记录；索引变化后，历史仍指向原来源，当前版本使用新会话。
+完整历史保存在数据库，模型请求只选择适合当前任务与预算的历史视图。来源记忆保存文档、索引版本、Chunk、引用编号与原文哈希，不复制原文或助手生成的事实。切换模型后保留原始协议记录；索引变化后历史仍指向原来源，当前版本使用新会话。本轮引用需要重新取得相应原文依据。
 
 ### 多文档范围与检索
 
-`conversation_documents` 将一个会话关联到所选文献及各自索引，按选择顺序保存，不设篇数硬上限。原单文档字段保留为首篇绑定，以兼容已有数据。v2 库可继续单文档使用；显式备份升级到 v3 时新增关联表并回填旧会话，原消息、引用和索引保持原值。
+`conversation_documents` 保存会话当前所选文献及各自索引，按选择顺序排列，不设篇数硬上限。空闲时可事务性调整下一轮范围；已保存回答、引用及来源快照不变。原单文档字段保留为首篇绑定，以兼容已有数据。v2 库可继续单文档使用；显式备份升级到 v3 时新增关联表并回填旧会话。
 
 [MultiDocumentRetriever](../src/retrieval/multi_document_retriever.py) 加载所选文档已保存的向量，在内存中组合 FAISS，并在所选 Chunk 集合上统一建立 BM25。组合过程不重新编码文档。一次全范围查询编码一次问题，以全范围分支名次计算 RRF；每篇每路最多保留 50 个候选，再按文档轮询选取结果，防止一篇占满前列。单文档继续使用原检索路径。
 
@@ -110,12 +116,12 @@ sequenceDiagram
 
 邻段扩展按文档、章节和段落共同定位，避免不同论文相同段落编号串联。现有字符预算仍选择完整 Chunk；若某篇没有片段进入工具证据，结果和页面给出覆盖提示，来源覆盖不作为答案正确性判断。
 
-聊天服务核对完整的文档—索引映射；读取工具数据与提交结果时也检查版本状态。任一绑定文档移出或索引失效后，旧检索器不能继续使用；重新索引后的问答需新建会话。引用提交按每篇绑定索引校验，编号在同一会话跨文档稳定分配。
+聊天服务核对完整的文档—索引映射；开始回合、读取工具数据和提交结果时检查范围与版本。任一绑定文档移出或索引失效后，旧检索器不能继续使用；同一文献重新索引后的问答需新建会话。新增引用按当前范围校验，历史引用按不可变来源快照校验，编号在同一会话跨文档稳定分配。
 
 输入预算预留输出与安全余量。生成输入使用序列化字节加封装余量估算，Embedding 使用实际 tokenizer，两类计数分别记录。流式片段由 GenerationTask 展示，完整回合提交后成为持久化结果。
 
 ## 运行记录与验证
 
-结果记录工具轨迹、请求用量、窗口选择、无效引用与截断状态。文献及工具结果作为参考数据，执行权限由固定白名单与范围校验约束；Key 不写入持久化配置。
+结果记录意图路由、检索配置、工具轨迹、请求用量、窗口选择、记忆视图压缩统计、无效引用与截断状态。文献及工具结果作为参考数据，执行权限由固定白名单与范围校验约束；Key 不写入持久化配置。
 
 功能测试使用固定样例与 Mock，检索质量通过 [QASPER 评测](benchmark.md) 和 [章节实验](experiments.md) 报告。调用在线模型时，选中的问题、历史和证据会发送到所选服务。

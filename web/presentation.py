@@ -62,6 +62,25 @@ def usage_summary(result):
 
 def readable_trace(result, seconds=0):
     stages = []
+    routing = result.get('intent_routing')
+    if routing:
+        labels = {'general':'通用概念解释（不检索论文）','capabilities':'工作台功能说明',
+                  'clarify':'澄清问题','discovery':'文献发现提示','single_agent':'单 Agent 论文问答',
+                  'parallel_workflow':'逐篇检索与综合','multi_agent':'多 Agent 协作研究'}
+        reasons = {'explicit_general_concept':'用户询问通用概念',
+                   'documented_application_behavior':'用户询问工作台行为',
+                   'missing_referent':'缺少明确的提问对象',
+                   'insufficient_documents':'当前文献数量不足',
+                   'external_search_not_enabled':'未启用外部文献检索',
+                   'bounded_comparison':'普通跨文献比较',
+                   'complex_comparison':'复杂跨文献研究',
+                   'prior_cross_paper_context':'延续跨文献研究上下文',
+                   'grounded_default':'默认依据所选文献回答',
+                   'multi_agent_unavailable':'当前模型或文献数量不满足多 Agent 条件'}
+        stages.append({'name':'意图识别与任务路由','attempt':1,'duration_ms':None,'status':'ok',
+            'summary':labels.get(routing['route'],routing['route']),
+            'details':[{'label':'策略版本','value':routing['version']},
+                       {'label':'调度原因','value':reasons.get(routing['reason'],routing['reason'])}]})
     for recovery in result.get('context_recovery',[]):
         stages.append({'name':'工具上下文精简','attempt':1,'duration_ms':None,'status':'ok',
             'summary':'保留全部原文证据与引用编号，移除模型输入中重复的机器定位信息。',
@@ -118,9 +137,19 @@ def readable_trace(result, seconds=0):
                            {'label': '移出本次输入的历史回合', 'value': str(latest['dropped_turns'])}]})
     if result.get('memory_stats', {}).get('enabled'):
         stats = result['memory_stats']
-        stages.append({'name':'科研记忆', 'attempt':1, 'duration_ms':None, 'status':'ok',
-            'summary':f"保存 {stats['facts']} 条原文依据、{stats['questions']} 条用户问题。",
-            'details':[{'label':'规划记忆视图大小（字节）','value':str(stats['plan_projection_bytes'])}]})
+        if 'history_bytes_before' in stats:
+            backend = {'local_embedding_and_lexical':'本地语义与关键词', 'lexical_and_recency':'关键词与时间',
+                       'recency':'最近话题', 'not_needed':'无需历史检索'}
+            stages.append({'name':'记忆筛选与上下文压缩','attempt':1,'duration_ms':None,'status':'ok',
+                'summary':f"保留 {stats['history_turns_after']}/{stats['history_turns_before']} 轮相关历史，记录 {stats['facts']} 条原文索引。",
+                'details':[{'label':'历史上下文大小（UTF-8 字节，非计费 Token）',
+                            'value':f"{stats['history_bytes_before']:,} → {stats['history_bytes_after']:,}"},
+                           {'label':'归档用户问题','value':str(stats['archive_questions'])},
+                           {'label':'筛选策略','value':backend.get(stats['selection_backend'],stats['selection_backend'])}]})
+        else:
+            stages.append({'name':'科研记忆', 'attempt':1, 'duration_ms':None, 'status':'ok',
+                'summary':f"保存 {stats['facts']} 条原文依据、{stats['questions']} 条用户问题。",
+                'details':[{'label':'规划记忆视图大小（字节）','value':str(stats['plan_projection_bytes'])}]})
     return {'status': 'ok', 'duration_ms': round(seconds*1000) if seconds else None, 'stages': stages}
 
 

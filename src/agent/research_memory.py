@@ -19,12 +19,18 @@ class MemoryPolicy:
     max_facts: int = 64
     max_questions: int = 12
     projection_bytes: int = 5000
+    selection: str = 'legacy'
+    archive_questions: int = 64
+    history_bytes: int = 4500
 
     def __post_init__(self):
         if (type(self.enabled) is not bool or not 1 <= self.max_facts <= 128
                 or type(self.max_facts) is not int or type(self.max_questions) is not int
                 or type(self.projection_bytes) is not int
-                or not 1 <= self.max_questions <= 32 or not 512 <= self.projection_bytes <= 12000):
+                or not 1 <= self.max_questions <= 32 or not 512 <= self.projection_bytes <= 12000
+                or self.selection not in ('legacy', 'semantic-v2')
+                or type(self.archive_questions) is not int or not 12 <= self.archive_questions <= 128
+                or type(self.history_bytes) is not int or not 512 <= self.history_bytes <= 12000):
             raise ValueError('Invalid memory policy')
 
 
@@ -42,14 +48,20 @@ class ResearchMemory:
         self.state = {'version': self.version, 'bindings': self.bindings, 'questions': [],
                       'facts': [], 'unresolved_questions': [], 'compression_count': 0,
                       'active': {'entities': [], 'constraints': [], 'comparison_targets': list(bindings) if len(bindings)>1 else []}}
-        if self.policy.enabled and state and state.get('version') == self.version and state.get('bindings') == self.bindings:
+        if self.policy.enabled and state and state.get('version') == self.version:
             self.state = deepcopy(state)
+            self.state['bindings'] = self.bindings
             self.state.setdefault('active', {'entities': [], 'constraints': [], 'comparison_targets': []})
             self.state['facts'] = [f for f in self.state.get('facts', []) if self.valid_fact(f)]
+            if state.get('bindings') != self.bindings:
+                self.state['active']['comparison_targets'] = list(bindings) if len(bindings)>1 else []
 
     @classmethod
-    def from_turns(cls, bindings, chunks, turns, *, policy=None):
-        completed = [t for t in turns if t['status'] == 'completed']
+    def from_turns(cls, bindings, chunks, turns, *, policy=None, model=None):
+        if policy and policy.selection == 'semantic-v2':
+            from src.agent.adaptive_memory import AdaptiveResearchMemory
+            return AdaptiveResearchMemory.from_turns(bindings, chunks, turns, policy=policy, model=model)
+        completed = [t for t in turns if t['status'] == 'completed' and t['result'].get('agent_mode') != 'direct']
         latest = completed[-1]['result'].get('research_memory') if completed else None
         memory = cls(bindings, chunks, policy=policy, state=latest)
         if latest is None:
