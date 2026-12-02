@@ -1,6 +1,6 @@
 # 系统架构
 
-Research RAG Agent 提供独立网页工作台与 Streamlit 文档/实验入口，共用文档目录、版本化索引、会话服务和模型适配层。网页使用原生 HTML/CSS/JavaScript，Starlette API 与 Uvicorn 在本机运行，无需前端构建。
+多文档科研问答与智能体系统（Research RAG Agent）提供 ScholarLens 网页工作台与 Streamlit 文档/实验入口，共用文档目录、版本化索引、会话服务和模型适配层。网页使用原生 HTML/CSS/JavaScript，Starlette API 与 Uvicorn 在本机运行，无需前端构建。
 
 ## 模块职责
 

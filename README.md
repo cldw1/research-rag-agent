@@ -1,8 +1,8 @@
-# Research RAG Agent
+# 多文档科研问答与智能体系统（Research RAG Agent）
 
-面向科研文献的可追溯问答助手，支持多格式文档、混合检索、动态 Agent 调度与持久化多轮对话。
+面向科研文献阅读与分析的多文档问答系统，集成混合检索、动态智能体协作、长期记忆与可追溯证据核验。
 
-Research RAG Agent 提供 ScholarLens 科研工作台，支持 PDF、DOCX、Markdown 和 TXT 的解析、结构化分块及索引管理，帮助用户围绕单篇或多篇论文进行精读、方法比较、结论分析与证据追溯。
+多文档科研问答与智能体系统（Research RAG Agent）提供 ScholarLens 科研工作台，支持 PDF、DOCX、Markdown 和 TXT 的解析、结构化分块及索引管理，帮助用户围绕单篇或多篇论文进行精读、方法比较、结论分析与证据追溯。
 
 系统采用 BM25 + BGE/FAISS 混合检索，结合 RRF、Cross-Encoder 重排与 Anchor-First 组织证据，并按问题意图、复杂度和文献范围选择直接解释、单 Agent、逐篇取证工作流或多 Agent 协作。多轮问答通过本地语义记忆筛选相关历史，论文结论以重新检索的原文为依据，引用可定位至具体文档、Chunk 和真实页码或段落。
 
