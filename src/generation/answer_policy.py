@@ -4,6 +4,15 @@ from src.generation.context_builder import build_qa_prompt
 
 
 ANSWER_POLICY_VERSION = 'scientific-grounding-v3'
+READABLE_ANSWER_RULES = (
+    "Answer the user's substantive question directly, in a natural and educational style. "
+    "Keep citation markers beside the relevant claims; citation checking is internal, not the subject of the answer. "
+    "Do not open with a report on document type, evidence sufficiency, retrieval, or verification. "
+    "For a book chapter, survey, or lecture note, adapt the requested summary to its main topic, principles, methods "
+    "and practical limitations instead of refusing because it is not a research paper. "
+    "Answer every supported part first. Mention a genuinely missing material detail briefly and only once, "
+    "where relevant or at the end. Never invent absent facts, exact results, or citations."
+)
 ANSWER_GROUNDING_RULES = """Scientific evidence and attribution rules:
 - Answer only the requested items, concisely unless detail is requested. Do not add background tables or extra settings.
 - Reserve bare numeric brackets [number] for current evidence citations. Format mathematical intervals,

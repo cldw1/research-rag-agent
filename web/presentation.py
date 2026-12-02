@@ -132,11 +132,16 @@ def readable_trace(result, seconds=0):
                        'summary': labels.get(rewrite['status'], rewrite['status']), 'details': details})
     for call in result.get('tool_calls', []):
         name = {'get_paper_outline': '查询文档目录', 'search_research_paper': '检索原文证据',
+                'document_reading': '文献精读与章节定位',
                 'deterministic_retrieval': '检索原文证据'}.get(call['tool_name'], call['tool_name'])
+        details = []
+        if call['tool_name'] == 'document_reading':
+            details.append({'label':'阅读范围','value':('第 '+call['section_number']+' 节' if call.get('section_number') else '文档概述')})
+            details.append({'label':'原文片段','value':str(call.get('chunk_count', 0))})
         stages.append({'name': name, 'attempt': 1, 'duration_ms': None,
                        'status': 'ok' if call['status'] == 'completed' else 'error',
                        'summary': '工具已完成。' if call['status'] == 'completed' else '工具未取得可用结果。',
-                       'details': []})
+                       'details': details})
     selections = result.get('context_selections', [])
     if selections:
         latest = selections[-1]

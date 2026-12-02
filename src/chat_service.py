@@ -46,7 +46,7 @@ class ResearchChatService:
             retry_policy=None, answer_policy='legacy', query_rewrite_policy=None,
             agent_mode='single', provider_factory=None, multi_agent_policy=None, memory_policy=None,
             checkpoint=None, retry_unknown=False, single_agent_limits=None, single_agent_body_only=False,
-            rerank_policy=None, reranker=None, adaptive_routing=False, retriever_factory=None):
+            rerank_policy=None, reranker=None, adaptive_routing=False, retriever_factory=None, document_reading=False):
         policy_version(answer_policy)  # Reject invalid choices before creating a turn.
         from src.agent.multi_runtime import MultiAgentPolicy, select_agent_mode
         multi_policy = multi_agent_policy or MultiAgentPolicy()
@@ -148,6 +148,7 @@ class ResearchChatService:
             if selected_mode == 'single':
                 agent_options['body_search_only'] = single_agent_body_only
                 agent_options['citation_guard'] = adaptive_routing or memory.policy.selection == 'semantic-v3'
+                agent_options['document_reading'] = document_reading and single_agent_limits is None
             if selected_mode == 'multi':
                 from src.agent.multi_research import MultiResearchAgent
                 agent_type = MultiResearchAgent

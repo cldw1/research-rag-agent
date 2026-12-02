@@ -162,11 +162,8 @@ def partial_answer(review, question):
         return None
     gaps = [r['text'] for r in review['requirements'] if r['status'] != 'answered'] + review['question_coverage']['missing']
     chinese = bool(re.search(r'[\u4e00-\u9fff]', question))
-    title = ('以下为已通过逐项证据核验的部分结论，回答尚不完整：' if chinese else 'Verified partial answer; the response is incomplete:') if gaps else (
-        '以下为通过逐项证据核验的结论：' if chinese else 'Evidence-verified conclusions:')
-    gap_title = '尚未完整回答的要求：' if chinese else 'Requirements not fully answered:'
+    gap_title = '尚未确认：' if chinese else 'Still unresolved:'
     # Gaps come from the task requirement text, not unsupported draft assertions.
     safe_gap = lambda s: escape(re.sub(r'[`\r\n]', ' ', s).replace('[', '［').replace(']', '］').strip())
-    suffix = '\n\n' + gap_title + '\n' + '\n'.join('- ' + safe_gap(g) for g in gaps) if gaps else (
-        '\n\n其余未通过核验的表述已省略。' if chinese else '\n\nOther unverified statements were omitted.')
-    return title + '\n\n' + '\n\n'.join(kept) + suffix
+    suffix = '\n\n' + gap_title + '\n' + '\n'.join('- ' + safe_gap(g) for g in dict.fromkeys(gaps)) if gaps else ''
+    return '\n\n'.join(kept) + suffix

@@ -317,6 +317,7 @@ if question:
                 from src.retrieval.cross_encoder import RerankPolicy
                 return service.ask(cid, prompt, llm, source, request, cancellation=token, on_event=callback,
                                    memory_policy=MemoryPolicy(enabled=use_memory, selection='semantic-v3'),
+                                   document_reading=True,
                                     multi_agent_policy=MultiAgentPolicy(verification_mode="claims-v1" if use_audit else "legacy"),
                                     rerank_policy=RerankPolicy(enabled=use_rerank),
                                    resume_run_id=resume_id, retry_unknown=retry_unconfirmed,
