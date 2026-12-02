@@ -224,15 +224,20 @@ SQLite 保存文档、Chunk、任务、会话、消息与引用，本地文件�
 
 ## 功能截图
 
-<details>
-<summary>展开查看问答、工具调用与引用展示</summary>
+### 科研问答工作台
 
-![QASPER 论文选择与问答](docs/images/main.png)
-![PDF Hybrid 问答](docs/images/pdf-qa.png)
-![章节感知问答](docs/images/section-aware.png)
-![HMC Hybrid 问答](docs/images/hmc-hybrid-qa.png)
-![Agent 工具调用记录](docs/images/agent-tools.png)
-![引用与原文定位](docs/images/citations.png)
+![ScholarLens 科研问答首页](docs/images/scholarlens-home.png)
+
+<details>
+<summary>展开查看文献管理、多文档问答与原文证据定位</summary>
+
+![文献库与索引管理](docs/images/scholarlens-library.png)
+
+![多文档问答与数字引用](docs/images/scholarlens-dialogue.png)
+
+![引用定位与原文高亮](docs/images/scholarlens-evidence.png)
+
+截图来自当前 ScholarLens 实际运行界面，使用独立离线演示文档与固定应答，展示界面和引用交互，不作为模型质量测评。
 
 </details>
 
@@ -272,4 +277,3 @@ tests/                    # 单元测试和集成检查
 docs/                     # 使用指南、架构与评测说明
 ```
 
-第三方代码来源与授权说明见 [代码致谢](THIRD_PARTY_NOTICES.md)。
