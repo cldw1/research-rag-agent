@@ -132,9 +132,21 @@ def readable_trace(result, seconds=0):
                        'summary': labels.get(rewrite['status'], rewrite['status']), 'details': details})
     for call in result.get('tool_calls', []):
         name = {'get_paper_outline': '查询文档目录', 'search_research_paper': '检索原文证据',
+                'get_document_profile': '读取文档信息', 'read_section': '读取章节原文',
+                'read_pages': '按页读取原文', 'expand_context': '扩展相邻片段',
+                'search_in_section': '章节内混合检索',
+                'locate_formula': '定位公式原文', 'locate_table': '定位表格原文',
+                'search_multiple_documents': '逐篇检索文献',
+                'search_conversation_history': '检索历史会话',
                 'document_reading': '文献精读与章节定位',
                 'deterministic_retrieval': '检索原文证据'}.get(call['tool_name'], call['tool_name'])
         details = []
+        if 'remaining_tool_calls' in call:
+            details.append({'label':'剩余工具预算','value':str(call['remaining_tool_calls'])})
+        if call.get('new_sources'):
+            details.append({'label':'新增原文片段','value':str(call['new_sources'])})
+        if call['tool_name'] == 'search_conversation_history':
+            details.append({'label':'匹配历史回合','value':str(call.get('matched_turns',0))})
         if call['tool_name'] == 'document_reading':
             details.append({'label':'阅读范围','value':('第 '+call['section_number']+' 节' if call.get('section_number') else '文档概述')})
             details.append({'label':'原文片段','value':str(call.get('chunk_count', 0))})

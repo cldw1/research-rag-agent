@@ -62,7 +62,15 @@ class ResearchChatService:
             cancellation.check()
         details = self.conversations.details(conversation_id, require_active=True)
         expected = {item["document_id"]: item["index_id"] for item in details["documents"]}
-        if adaptive_routing and agent_mode == 'auto' and checkpoint is None:
+        from src.agent.history_tool import recall_only
+        recall_route = (document_reading and single_agent_limits is None and not single_agent_body_only
+                        and agent_mode == 'auto' and checkpoint is None and provider.config.supports_tools
+                        and isinstance(question, str) and recall_only(question))
+        if recall_route:
+            from src.agent.intent_router import IntentDecision
+            decision = IntentDecision('conversation_recall','single_agent','explicit_history_recall','light')
+            selected_mode = 'single'
+        elif adaptive_routing and agent_mode == 'auto' and checkpoint is None:
             from src.agent.intent_router import route_question
             from src.llm.provider import ModelError
             from dataclasses import replace
@@ -149,6 +157,15 @@ class ResearchChatService:
                 agent_options['body_search_only'] = single_agent_body_only
                 agent_options['citation_guard'] = adaptive_routing or memory.policy.selection == 'semantic-v3'
                 agent_options['document_reading'] = document_reading and single_agent_limits is None
+                if agent_options['document_reading'] and not single_agent_body_only:
+                    # Product default; explicit evaluation limits and multi-agent
+                    # workers retain their controlled historical configurations.
+                    agent_options['tool_schedule'] = 'evidence_first_v2'
+                    # Recall from the full durable conversation, not its projected
+                    # context window. Do not expose turns from a different scope.
+                    agent_options['history_archive'] = [(number, turn['messages'])
+                        for number, turn in enumerate(turns, 1) if turn['status'] == 'completed'
+                        and set(turn['result'].get('selected_document_ids') or ()) == set(expected)]
             if selected_mode == 'multi':
                 from src.agent.multi_research import MultiResearchAgent
                 agent_type = MultiResearchAgent
@@ -175,7 +192,7 @@ class ResearchChatService:
                 for name, value in single_agent_limits.items():
                     setattr(agent, name, value)
             result = agent.run(question, history, cancellation=cancellation, on_event=on_event)
-            if selected_mode == 'single' and retry_policy and retry_policy.enabled and result.get('citation_guard', {}).get('status') != 'abstained':
+            if selected_mode == 'single' and retry_policy and retry_policy.enabled and result.get('citation_guard', {}).get('status') != 'abstained' and result.get('answer_kind') != 'conversation_recall':
                 from src.agent.evidence_retry import apply_evidence_retry
                 result = apply_evidence_retry(agent, result, history, retry_policy)
             if cancellation:

@@ -60,7 +60,7 @@ def apply_evidence_retry(agent, result, history, policy):
                         if agent.retrieval_question != result["question"] else "")
         current[0]["reference_context"] = rewrite_hint + payload["evidence"]
         keep_definitions = getattr(agent.provider, "requires_tool_definitions_for_history", False)
-        tools = TOOLS if keep_definitions and any(m.get("tool_calls") for m in current) else None
+        tools = (agent.tools if getattr(agent, 'document_tools_enabled', False) else TOOLS) if keep_definitions and any(m.get("tool_calls") for m in current) else None
         selection = agent.window.select(agent.system, history, current, tools)
         contexts.append({**asdict(selection), "messages": None})
         meta["model_attempts"] = 1

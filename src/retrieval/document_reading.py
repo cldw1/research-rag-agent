@@ -51,10 +51,73 @@ def _section_span(chunks, target):
         # For a whole chapter, a new numbered section under a later chapter
         # is a stronger boundary than a bare integer running page header.
         return len(parts) > 1 and parts[0] > target_parts[0] and parts[1] == 1
+    def root_boundary(chunk):
+        if depth != 1:
+            return False
+        # Standalone numbered article headings such as "3 Results" or
+        # "3. Results" are valid boundaries. Avoid integer running pages.
+        successor = str(target_parts[0] + 1)
+        if any(re.match(r'^' + successor + r'(?:\.\s+|\s+|[、:])\S', str(v).strip())
+               for v in [*chunk.get('section_path', ()), chunk.get('section_name', '')]):
+            return True
+        if re.search(r'(?m)^[ \t]*' + successor + r'(?:\.\s+|[ \t]+|[、:])[A-Za-z\u3400-\u9fff]', chunk.get('text', '')):
+            return True
+        return any(m[1] == successor and re.match(r'(?i)(?:abstract|introduction|methods?|materials|results|discussion|conclusions?|limitations|references|引言|方法|结果|结论|讨论|参考文献)\b', m[2])
+                   for m in _HEADING.finditer(chunk.get('text', '')))
     end = next((i for i in range(start + 1, len(chunks)) if any(
-        is_later_boundary(n)
-        for n in headings[i])), len(chunks))
+        is_later_boundary(n) for n in headings[i]) or root_boundary(chunks[i])), len(chunks))
     return chunks[start:end]
+
+
+def resolve_section_chunks(chunks, section):
+    """Resolve an exact indexed heading or numbered heading; never fuzzy-guess."""
+    def normalize(value):
+        return ' '.join(str(value).split()).casefold()
+    target = normalize(section)
+    if not target:
+        return []
+    # Structured parser paths preserve the hierarchy. Match an exact path
+    # component rather than a substring of prose or a guessed chapter name.
+    def matches(value):
+        value = normalize(value)
+        return value == target or bool(re.fullmatch(r'\d+(?:\.\d+)*', target) and
+                                      re.match(re.escape(target) + r'(?:\.\s+|\s+|[、:])', value))
+    selected = [c for c in chunks if any(matches(v) for v in c.get('section_path', ())) or
+                matches(c.get('section_name', ''))]
+    if selected:
+        # A repeated heading under two different parent sections is ambiguous.
+        paths = set()
+        for c in selected:
+            path = tuple(map(normalize, c.get('section_path', ())))
+            for i, part in enumerate(path):
+                if matches(part):
+                    paths.add(path[:i+1])
+                    break
+        if len(paths) > 1:
+            return []
+        return selected
+    if re.fullmatch(r'\d+(?:\.\d+)*', target):
+        return _section_span(chunks, target) or []
+    # Page-only PDF parsers may still preserve a numbered heading in text.
+    # Match its full title exactly; then use the same numbered boundary logic.
+    numbers = list(dict.fromkeys(m[1] for c in chunks for m in _HEADING.finditer(c.get('text', ''))
+                                 if normalize(m[2]) == target))
+    if len(numbers) == 1:
+        return _section_span(chunks, numbers[0]) or []
+    if len(numbers) > 1:
+        return []
+    # Unnumbered standard article headings (e.g. Abstract) may appear on a
+    # dedicated line without parser metadata. Require an exact line match and
+    # a recognizable following boundary; do not match words inside prose.
+    starts = [i for i, c in enumerate(chunks) if any(normalize(line) == target
+              for line in c.get('text', '').splitlines())]
+    if len(starts) != 1:
+        return []
+    start = starts[0]
+    boundary = re.compile(r'(?im)^\s*(?:\d+(?:\.\d+)*[.\s]+)?(?:abstract|introduction|methods?|materials and methods|results|discussion|conclusions?|limitations?|references|appendix|摘要|引言|方法|结果|讨论|结论|参考文献)\s*$')
+    end = next((i for i in range(start+1, len(chunks)) if boundary.search(chunks[i].get('text', '')) or
+                any('.' in n for n in _headings(chunks[i]))), None)
+    return chunks[start:end] if end is not None else ([chunks[start]] if start == len(chunks)-1 else [])
 
 
 def select_reading_evidence(chunks, paper_id, question, *, max_chars=12000, max_chunks=10):

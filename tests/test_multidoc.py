@@ -94,6 +94,28 @@ def test_request_idempotency_does_not_repeat_multi_document_generation(collectio
     assert len(model.requests) == 3
 
 
+def test_per_document_tool_registers_only_selected_sources(collection):
+    r = collection
+    agent = ResearchAgent(FakeProvider(r.config, []), r.retriever, document_reading=True)
+    result = agent._execute(ToolCall('per-doc', 'search_multiple_documents', json.dumps({
+        'paper_id': r.retriever.paper_id, 'question': 'momentum experiment methods'})), set())
+    assert set(result['covered_document_ids']) == set(r.ids)
+    assert not result['missing_document_ids']
+    assert {s['paper_id'] for s in result['sources']} == set(r.ids)
+    assert all(s['persistent_index_id'] == r.retriever.document_bindings[s['paper_id']] for s in result['sources'])
+    assert {s['paper_id'] for s in agent.registry.get_all_sources()} == set(r.ids)
+    from src.retrieval.query_rewrite import QueryRewritePolicy
+    model = FakeProvider(r.config, [Completion(tool_calls=(ToolCall('per-doc', 'search_multiple_documents',
+        json.dumps({'paper_id': r.retriever.paper_id, 'question':'momentum experiment methods'})),)),
+        Completion('The first document discusses momentum [1]; the second discusses experiments [2].')])
+    answer = ResearchChatService(r.conversations).ask(r.cid, 'Compare the two methods.', model, r.retriever,
+        'per-document-test', document_reading=True, query_rewrite_policy=QueryRewritePolicy(enabled=False))
+    assert answer['tool_calls'][0]['tool_name'] == 'search_multiple_documents'
+    assert answer['tool_calls'][0]['status'] == 'completed'
+    assert {s['paper_id'] for s in answer['cited_sources']} == set(r.ids)
+    assert not answer['invalid_citations']
+
+
 def test_tools_can_target_one_selected_paper_but_never_an_unselected_paper(collection):
     r = collection
     agent = ResearchAgent(provider(r), r.retriever)

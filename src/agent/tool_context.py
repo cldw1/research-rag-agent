@@ -7,6 +7,8 @@ Only duplicate machine-location/version fields are omitted from model input.
 import json
 from copy import deepcopy
 
+from src.agent.document_tools import DOCUMENT_EVIDENCE_TOOLS
+
 
 PROJECTION_VERSION = 'tool-provenance-view-v1'
 STORED_SOURCE_FIELDS = frozenset({'source_metadata','document_version','index_version',
@@ -24,7 +26,7 @@ def compact_tool_messages(messages):
             payload = json.loads(original)
         except (ValueError,TypeError):
             continue
-        if (not isinstance(payload,dict) or payload.get('tool_name') != 'search_research_paper'
+        if (not isinstance(payload,dict) or payload.get('tool_name') not in DOCUMENT_EVIDENCE_TOOLS.union({'search_research_paper'})
                 or not isinstance(payload.get('sources'),list)
                 or any(not isinstance(s,dict) for s in payload['sources'])):
             continue
